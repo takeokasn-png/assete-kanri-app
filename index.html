@@ -120,6 +120,15 @@ button.trow:hover{background:var(--sunk)}
 summary{cursor:pointer;font-weight:700;font-size:16px}
 #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--text);color:var(--surface);padding:10px 18px;border-radius:10px;font-weight:600;font-size:14px;z-index:20;max-width:90vw}
 
+/* 収支 */
+.ftiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 4px}
+.ftiles b{display:block;font-size:clamp(15px,4.4vw,22px);line-height:1.4}
+.flist{display:grid;grid-template-columns:minmax(0,1fr) 1fr 1fr 1fr;gap:8px;padding:11px 0;border-bottom:1px solid var(--line);width:100%;text-align:right;align-items:baseline;font-size:clamp(12px,3.5vw,15px)}
+.flist>:first-child{text-align:left}.flist:last-child{border-bottom:0}button.flist:hover{background:var(--sunk)}
+.frow[data-flow] :is(.prev,.diff):empty{display:none}
+.frow[data-flow] .diff{grid-column:2}
+.key-line{width:16px;height:3px;border-radius:2px;background:var(--s1);display:inline-block}
+
 @media(max-width:860px){.home-grid{grid-template-columns:minmax(0,1fr);gap:0}}
 @media(max-width:640px){
   nav{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:10}
@@ -139,7 +148,7 @@ summary{cursor:pointer;font-weight:700;font-size:16px}
 <header><div class="bar">
   <h1><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 160 160"><rect width="160" height="160" rx="36" fill="#1b64be"/><path d="M32 112L64 82L90 98L128 48" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="48" r="13" fill="#ffc94d"/></svg>資産管理</h1>
   <nav aria-label="画面">
-    <button data-tab="home">まとめ</button><button data-tab="input">入力</button><button data-tab="history">推移</button><button data-tab="settings">設定</button>
+    <button data-tab="home">まとめ</button><button data-tab="input">入力</button><button data-tab="history">推移</button><button data-tab="flow">収支</button><button data-tab="settings">設定</button>
   </nav>
 </div></header>
 <main id="main"></main>
@@ -191,14 +200,18 @@ function clean(d){
   for(const m of Object.keys(d.rec)) if(isMonth(m)) for(const id of Object.keys(d.rec[m]||{})) if(ids.has(id)&&isNum(d.rec[m][id])) (s.rec[m]=s.rec[m]||{})[id]=d.rec[m][id];
   for(const y of d.years) if(y&&Number.isInteger(y.year)&&!s.years.some(x=>x.year===y.year)) s.years.push({year:y.year,age:isNum(y.age)?y.age:null,total:isNum(y.total)?y.total:null});
   s.years.sort((a,b)=>a.year-b.year);
+  // 月ごとの総収入(i)と総支出(e)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
+  s.flow=null;
+  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e']) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
   return s;
 }
+const keepFlow=n=>{if(!n.flow)n.flow=S?.flow||{};return n};
 let S, bootMsg='';
 function load(){
   const raw=localStorage.getItem(KEY);
-  if(raw){ try{S=clean(JSON.parse(raw));return}catch(e){localStorage.setItem(BROKEN,raw);bootMsg='保存データを読めなかったため、旧版のデータから開きました'} }
-  try{S=clean(migrate(k=>localStorage.getItem(k)))}
-  catch(e){S=clean(migrate(()=>null));bootMsg='旧版の保存データを読めなかったため、初期データで開きました'}
+  if(raw){ try{S=keepFlow(clean(JSON.parse(raw)));return}catch(e){localStorage.setItem(BROKEN,raw);bootMsg='保存データを読めなかったため、旧版のデータから開きました'} }
+  try{S=keepFlow(clean(migrate(k=>localStorage.getItem(k))))}
+  catch(e){S=keepFlow(clean(migrate(()=>null)));bootMsg='旧版の保存データを読めなかったため、初期データで開きました'}
   save();
 }
 function save(){
@@ -245,7 +258,7 @@ function parse(t){
   if(s==='') return null; return /^-?\d{1,13}$/.test(s)?+s:undefined;
 }
 
-const ui={tab:'home',home:null,range:'year',month:null,pickYear:null,hist:'month'};
+const ui={tab:'home',home:null,range:'year',month:null,pickYear:null,hist:'month',flow:'month',fy:null,fm:null};
 
 function lineChart(el,pts,zero){
   if(!el) return; if(pts.length<2){el.innerHTML='<p class="sub small">2回分の入力がたまるとグラフが出ます。</p>';return}
@@ -359,6 +372,67 @@ function renderHistory(){
   main.innerHTML=`<div class="card narrow"><div class="row" style="margin-bottom:14px"><h2 style="margin:0">推移</h2><div class="seg"><button data-hist="month" aria-pressed="${isM}">月ごと</button><button data-hist="year" aria-pressed="${!isM}">年ごと</button></div></div>${body||'<p class="sub">まだ入力がありません。</p>'}</div>`;
 }
 
+/* ===== 収支 ===== */
+const flowOf=(m,k)=>S.flow[m]?.[k]??null;
+const fName=m=>`${+m.slice(0,4)}年${+m.slice(5)}月`;
+function setFlow(m,k,v){
+  if(v==null){if(S.flow[m]){delete S.flow[m][k];if(!Object.keys(S.flow[m]).length)delete S.flow[m]}}
+  else (S.flow[m]=S.flow[m]||{})[k]=v;
+}
+const flowSum=(ms,k)=>{const l=ms.map(m=>flowOf(m,k)).filter(v=>v!=null);return l.length?l.reduce((a,b)=>a+b,0):null};
+const flowGap=(i,e)=>i==null||e==null?null:i-e;
+function renderFlow(){
+  const max=thisMonth(), m=ui.fm=ui.fm||dueMonth(), y=ui.fy=ui.fy||+m.slice(0,4);
+  const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${S.flow[x]?'done':''}" aria-pressed="${x===m}" ${x>max&&!S.flow[x]?'disabled':''}>${k+1}月</button>`}).join('');
+  const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='i'?'next':'done'}" value="${flowOf(m,k)==null?'':yen(flowOf(m,k))}"><div class="prev"></div><div class="diff num"></div></div>`;
+  main.innerHTML=`<div class="narrow"><div class="card" id="flowTop"></div>
+  ${ui.flow==='month'?`<div class="card"><h2>${fName(m)}の収支を入力</h2><div class="months" id="flowMonths" style="margin:0 0 8px">${chips}</div>${field('i','総収入')}${field('e','総支出')}<p class="small sub" style="margin-top:10px">入力すると自動で保存します。</p></div>`:''}
+  <div class="card" id="flowList"></div></div>`;
+  paintFlow();
+}
+function paintFlow(){
+  const isM=ui.flow==='month', y=ui.fy, all=Object.keys(S.flow).sort(), last=Math.max(+thisMonth().slice(0,4),...all.map(m=>+m.slice(0,4)));
+  const ms=isM?all.filter(m=>+m.slice(0,4)===y):all, ys=[...new Set(all.map(m=>+m.slice(0,4)))];
+  const rows=isM?Array.from({length:12},(_,k)=>{const m=`${y}-${String(k+1).padStart(2,'0')}`;return {m,tick:String(k+1),unit:'月',label:fName(m),i:flowOf(m,'i'),e:flowOf(m,'e')}})
+    :ys.map(v=>{const l=all.filter(m=>+m.slice(0,4)===v);return {tick:String(v),unit:'',label:`${v}年`,i:flowSum(l,'i'),e:flowSum(l,'e'),n:l.length}});
+  const I=flowSum(ms,'i'),E=flowSum(ms,'e'),half=ms.filter(m=>(flowOf(m,'i')==null)!==(flowOf(m,'e')==null)), cnt=k=>ms.filter(m=>flowOf(m,k)!=null).length;
+  const tile=(n,h)=>`<div><span class="sub small">${n}</span>${h}</div>`, avg=(v,k)=>v==null?'—':yen(Math.round(v/cnt(k)))+'円';
+  $('#flowTop').innerHTML=`<div class="row"><h2 style="margin:0">収支</h2><div class="seg"><button data-flowv="month" aria-pressed="${isM}">月ごと</button><button data-flowv="year" aria-pressed="${!isM}">年ごと</button></div></div>
+    ${isM?`<div class="row" style="margin-top:14px"><button class="btn icon" data-fy="${y-1}" aria-label="前の年">‹</button><b style="font-size:17px">${y}年</b><button class="btn icon" data-fy="${y+1}" ${y>=last?'disabled':''} aria-label="次の年">›</button></div>`:''}
+    <div class="ftiles">${tile('総収入',`<b class="num">${yen(I)}</b>`)}${tile('総支出',`<b class="num">${yen(E)}</b>`)}${tile('差引',D(flowGap(I,E),'b'))}</div>
+    ${ms.length?`<p class="small sub">月平均　収入 <span class="num">${avg(I,'i')}</span>　支出 <span class="num">${avg(E,'e')}</span></p>`:''}
+    ${half.length?`<p class="small sub">収入か支出の片方だけの月：${half.map(m=>isM?+m.slice(5)+'月':fName(m)).join('、')}</p>`:''}
+    <div class="legend" style="margin-top:14px"><span><i class="key-line"></i>総収入</span><span><i class="dot" style="background:var(--s2)"></i>総支出</span></div><div class="chart" id="fchart"></div>`;
+  flowChart($('#fchart'),rows);
+  const shown=rows.filter(r=>r.i!=null||r.e!=null).reverse();
+  $('#flowList').innerHTML=`<h2 style="margin-bottom:4px">${isM?`${y}年の月ごと`:'年ごと'}</h2>`+(shown.length?`<div class="flist sub small"><span></span><span>総収入</span><span>総支出</span><span>差引</span></div>`+shown.map(r=>{const c=`<span>${isM?r.tick+'月':r.label}</span><span class="num">${yen(r.i)}</span><span class="num">${yen(r.e)}</span>${D(flowGap(r.i,r.e))}`;return isM?`<button class="flist" data-fm="${r.m}" aria-label="${r.label}を直す">${c}</button>`:`<div class="flist">${c}</div>`}).join(''):'<p class="sub">まだ入力がありません。</p>');
+  $('#flowMonths')?.querySelectorAll('button').forEach(b=>b.classList.toggle('done',!!S.flow[b.dataset.fm]));
+}
+// 支出を縦棒、収入を線で重ねる。どちらも円なので目盛りは1つ
+function flowChart(el,rows){
+  const vals=rows.flatMap(r=>[r.i,r.e]).filter(v=>v!=null);
+  if(!vals.length){el.innerHTML='<p class="sub small">収入と支出を入れるとグラフが出ます。</p>';return}
+  const W=Math.max(260,el.clientWidth),H=250,L=54,R=8,T=16,B=28,slot=(W-L-R)/rows.length,bw=Math.min(28,slot*.62);
+  const rough=Math.max(...vals,4e4)/4,p10=10**Math.floor(Math.log10(rough)),step=[1,2,5,10].map(k=>k*p10).find(k=>k>=rough),hi=Math.ceil(Math.max(...vals,1)/step)*step;
+  const X=k=>L+slot*(k+.5),Y=v=>T+(hi-v)/hi*(H-T-B),base=Y(0),f=v=>v.toFixed(1);
+  let g='';for(let v=0;v<=hi+step/2;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${man(v)}</text>`;
+  const every=Math.ceil(36/slot),wide=slot>=32;
+  rows.forEach((r,k)=>{if(r.unit||(rows.length-1-k)%every===0)g+=`<text x="${X(k)}" y="${H-8}" text-anchor="middle">${r.tick}${wide?r.unit:''}</text>`});
+  const bars=rows.map((r,k)=>{if(!r.e)return '';const x=X(k)-bw/2,t=Y(r.e),q=Math.min(4,base-t);return `<path d="M${f(x)} ${f(base)}V${f(t+q)}Q${f(x)} ${f(t)} ${f(x+q)} ${f(t)}H${f(x+bw-q)}Q${f(x+bw)} ${f(t)} ${f(x+bw)} ${f(t+q)}V${f(base)}Z" fill="var(--s2)"/>`}).join('');
+  let d='',on=false;rows.forEach((r,k)=>{if(r.i==null){on=false;return}d+=(on?'L':'M')+f(X(k))+' '+f(Y(r.i));on=true});
+  const dots=rows.map((r,k)=>r.i==null?'':`<circle cx="${f(X(k))}" cy="${f(Y(r.i))}" r="4.5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/>`).join('');
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}<rect class="hl" y="${T}" width="${f(slot)}" height="${H-T-B}" fill="var(--text)" opacity=".07" visibility="hidden"/>${bars}
+    <path d="${d}" fill="none" stroke="var(--surface)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg><div class="tip" hidden></div>`;
+  el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label','総支出の縦棒グラフと総収入の線グラフ。金額は下の一覧にあります');
+  const tip=el.querySelector('.tip'),hl=el.querySelector('.hl');let cur=rows.length-1;
+  const show=k=>{cur=k;const r=rows[k],gap=flowGap(r.i,r.e);hl.setAttribute('x',L+slot*k);hl.setAttribute('visibility','visible');tip.hidden=false;tip.innerHTML=`${r.label}<br>収入 ${yen(r.i)}<br>支出 ${yen(r.e)}<br>差引 ${diff(gap)}`;
+    const w=tip.offsetWidth,x=X(k);tip.style.left=Math.max(0,Math.min(W-w,x<W/2?x+slot/2+6:x-slot/2-6-w))+'px'};
+  const hide=()=>{tip.hidden=true;hl.setAttribute('visibility','hidden');cur=rows.length-1};
+  const at=ev=>show(Math.max(0,Math.min(rows.length-1,Math.floor((ev.clientX-el.getBoundingClientRect().left-L)/slot))));
+  el.onpointermove=at;el.onpointerdown=at;el.onpointerleave=hide;el.onblur=hide;
+  el.onkeydown=ev=>{if(ev.key==='ArrowLeft'){show(Math.max(0,cur-1));ev.preventDefault()}if(ev.key==='ArrowRight'){show(Math.min(rows.length-1,cur+1));ev.preventDefault()}};
+}
+
 /* ===== 設定 ===== */
 function renderSettings(){
   const openYears=!!$('#years')?.open, months=recorded(), theme=localStorage.getItem('assetTheme')||'auto';
@@ -384,9 +458,9 @@ function exportFile(){
 }
 function restore(text){
   let n; try{n=clean(JSON.parse(text))}catch(e){toast('このアプリのバックアップではないため、読み込みませんでした');return false}
-  if(!confirm(`今の内容を、ファイルの内容（${Object.keys(n.rec).length}か月分）に置き換えますか？`)) return false;
+  if(!confirm(`今の内容を、ファイルの内容（${Object.keys(n.rec).length}か月分）に置き換えますか？${n.flow?'':'\n（収支は入っていないファイルなので、今の収支を残します）'}`)) return false;
   try{localStorage.setItem(PREV,JSON.stringify(S))}catch(e){toast('今の内容を控えられないため、中止しました');return false}
-  S=n; save(); render(); toast('ファイルの内容に戻しました'); return true;
+  S=keepFlow(n); save(); render(); toast('ファイルの内容に戻しました'); return true;
 }
 
 /* ===== パスワードロック =====
@@ -437,18 +511,21 @@ setInterval(idleCheck,15000); document.addEventListener('visibilitychange',idleC
 function render(){
   $('nav').hidden=locked; if(locked){renderLock();return}
   document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===ui.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
-  ({home:renderHome,input:renderInput,history:renderHistory,settings:renderSettings})[ui.tab]();
+  ({home:renderHome,input:renderInput,history:renderHistory,settings:renderSettings,flow:renderFlow})[ui.tab]();
 }
 function go(tab){ui.tab=tab;render();scrollTo(0,0)}
 const itemOf=el=>S.items.find(i=>i.id===el.closest('[data-item]').dataset.item);
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.disabled||locked) return; const d=b.dataset;
   if(b.id==='locknow'){lockNow();return}
-  if(d.tab){if(d.tab==='home')ui.home=null;if(d.tab==='input'){ui.month=null;ui.pickYear=null}go(d.tab)}
+  if(d.tab){if(d.tab==='home')ui.home=null;if(d.tab==='input'){ui.month=null;ui.pickYear=null}if(d.tab==='flow'){ui.fm=null;ui.fy=null}go(d.tab)}
   else if(d.go){ui.month=d.go;ui.pickYear=+d.go.slice(0,4);go('input')}
   else if(d.home){ui.home=d.home;render()}
   else if(d.open){ui.home=d.open;go('home')}
   else if(d.range){ui.range=d.range;render()}
+  else if(d.flowv){ui.flow=d.flowv;render()}
+  else if(d.fm){ui.fm=d.fm;ui.fy=+d.fm.slice(0,4);ui.flow='month';render()}
+  else if(d.fy){ui.fy=+d.fy;const x=`${d.fy}-${ui.fm.slice(5)}`;ui.fm=x>thisMonth()?thisMonth():x;render()}
   else if(d.hist){ui.hist=d.hist;render()}
   else if(d.month){ui.month=d.month;render()}
   else if(d.year){ui.pickYear=+d.year;render()}
@@ -457,7 +534,7 @@ document.addEventListener('click',e=>{
   else if(b.id==='clear'){if(S.rec[ui.month]&&confirm(`${mName(ui.month)}の入力をすべて消しますか？`)){delete S.rec[ui.month];save();render()}}
   else if(b.id==='export')exportFile();
   else if(b.id==='import')$('#file').click();
-  else if(b.id==='undo'){if(confirm('取り込み・復元をする前の状態に戻しますか？\nその後に入力した内容も消えます。')){try{const n=clean(JSON.parse(localStorage.getItem(PREV)));S=n;if(save())localStorage.removeItem(PREV);render()}catch(x){toast('戻せませんでした')}}}
+  else if(b.id==='undo'){if(confirm('取り込み・復元をする前の状態に戻しますか？\nその後に入力した内容も消えます。')){try{const n=clean(JSON.parse(localStorage.getItem(PREV)));S=keepFlow(n);if(save())localStorage.removeItem(PREV);render()}catch(x){toast('戻せませんでした')}}}
   else if(d.themeSet){localStorage.setItem('assetTheme',d.themeSet);applyTheme();render()}
   else if(d.mv){const k=S.items.indexOf(itemOf(b)),t=k+ +d.mv;[S.items[k],S.items[t]]=[S.items[t],S.items[k]];save();render()}
   else if('end' in d){const i=itemOf(b);if(i.end)i.end=null;else{const k=Object.keys(S.rec).filter(m=>raw(i.id,m)!=null).sort().pop();if(!k){toast('記録がない項目です。不要なら削除してください');return}if(!confirm(`「${i.name}」を${mName(k)}で終了にしますか？\n次の月からは総資産に含めません。`))return;i.end=k}save();render()}
@@ -466,11 +543,12 @@ document.addEventListener('click',e=>{
 });
 main.addEventListener('input',e=>{
   const r=e.target.closest('.frow'); if(!r) return; const v=parse(e.target.value);
+  if(r.dataset.flow){const bad=v===undefined||v<0;if(bad)e.target.setAttribute('aria-invalid','true');else{e.target.removeAttribute('aria-invalid');setFlow(ui.fm,r.dataset.flow,v);save()}r.querySelector('.diff').innerHTML=bad?'<span class="down">数字で入力してください</span>':'';paintFlow();return}
   if(v===undefined) e.target.setAttribute('aria-invalid','true'); else{e.target.removeAttribute('aria-invalid');setVal(r.dataset.id,ui.month,v);save()}
   paintRow(r.dataset.id);paintSum();
 });
 main.addEventListener('focusin',e=>{if(e.target.matches('.frow input'))e.target.select()});
-main.addEventListener('focusout',e=>{if(e.target.matches('.frow input')&&e.target.getAttribute('aria-invalid')!=='true'){const v=raw(e.target.closest('.frow').dataset.id,ui.month);e.target.value=v==null?'':yen(v)}});
+main.addEventListener('focusout',e=>{if(e.target.matches('.frow input')&&e.target.getAttribute('aria-invalid')!=='true'){const r=e.target.closest('.frow'),v=r.dataset.flow?flowOf(ui.fm,r.dataset.flow):raw(r.dataset.id,ui.month);e.target.value=v==null?'':yen(v)}});
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.matches('.frow input')){e.preventDefault();const f=[...main.querySelectorAll('.frow input')];(f[f.indexOf(e.target)+1]||{focus(){e.target.blur()}}).focus()}});
 main.addEventListener('change',e=>{
   const t=e.target,f=t.dataset.f;
@@ -488,8 +566,8 @@ $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)r
 const mq=matchMedia('(prefers-color-scheme: dark)');
 function applyTheme(){const t=localStorage.getItem('assetTheme');document.documentElement.dataset.theme=t==='dark'||t==='light'?t:mq.matches?'dark':'light'}
 mq.addEventListener('change',applyTheme);
-addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{S=clean(JSON.parse(e.newValue));if(!locked)render()}catch(x){}}}); // 別タブでの変更を反映
-let rz,lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth===lastW)return;lastW=innerWidth;clearTimeout(rz);rz=setTimeout(()=>{if(!locked&&ui.tab==='home')render()},120)});
+addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){try{S=keepFlow(clean(JSON.parse(e.newValue)));if(!locked)render()}catch(x){}}}); // 別タブでの変更を反映
+let rz,lastW=innerWidth;addEventListener('resize',()=>{if(innerWidth===lastW)return;lastW=innerWidth;clearTimeout(rz);rz=setTimeout(()=>{if(locked)return;if(ui.tab==='home')render();else if(ui.tab==='flow')paintFlow()},120)});
 
 load(); applyTheme(); render(); if(bootMsg) toast(bootMsg);
 </script>
