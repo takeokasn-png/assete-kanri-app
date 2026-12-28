@@ -280,7 +280,9 @@ function renderHome(){
   const m=ms.includes(ui.home)?ui.home:ms.at(-1), at=ms.indexOf(m), p=at>0?ms[at-1]:null, y=+m.slice(0,4);
   const t=total(m), dp=p?t-total(p):null, yb=yearTotal(y), dy=yb==null?null:t-yb;
   const pName=!p?'前月比':mGap(p,m)===1?'前月比':`前回（${mName(p)}）比`;
-  const movers=p?S.items.filter(i=>i.group!=='ref').map(i=>({n:nameAt(i,m),d:(val(i,m)??0)-(val(i,p)??0)})).filter(x=>x.d).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,3):[];
+  // 証券口座の待機資金は、銀行や株との間でお金を移しただけなので「主な動き」に出さない
+  const idle=i=>i.group==='cash'&&/証券|キャッシュフロー/.test(i.name+nameAt(i,m));
+  const movers=p?S.items.filter(i=>i.group!=='ref'&&!idle(i)).map(i=>({n:nameAt(i,m),d:(val(i,m)??0)-(val(i,p)??0)})).filter(x=>x.d).sort((a,b)=>Math.abs(b.d)-Math.abs(a.d)).slice(0,3):[];
   const due=dueMonth(), miss=missing(m), ref=S.items.filter(i=>i.group==='ref'&&val(i,m)!=null);
   const c=total(m,'cash'),s=total(m,'stock');
   const grp=(g,col)=>`<div class="group"><div class="ghead"><i class="dot" style="background:${col}"></i>${GROUPS[g]}<span class="sub small num">${pct(total(m,g),t)}</span><span class="amt num">${yen(total(m,g))}</span></div>
