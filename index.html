@@ -75,6 +75,7 @@ h2{font-size:16px;margin-bottom:12px}
 .irow{display:grid;grid-template-columns:minmax(0,1fr) auto 88px;gap:10px;padding:7px 0;font-size:14px;align-items:baseline}
 .irow>span:first-child{overflow-wrap:anywhere}
 .irow .d{text-align:right;font-size:13px}
+.subchart{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.subchart h3{margin:0;font-size:15px}
 .chart{position:relative;margin-top:10px;outline-offset:4px}
 .chart svg{display:block;width:100%;touch-action:pan-y}
 .chart text{fill:var(--sub);font-size:12px}
@@ -264,22 +265,22 @@ function parse(t){
 
 const ui={tab:'home',home:null,range:'year',month:null,pickYear:null,hist:'month',flow:'month',fy:null,fm:null};
 
-function lineChart(el,pts,zero){
+function lineChart(el,pts,zero,name='総資産',col='var(--s1)',H=230){
   if(!el) return; if(pts.length<2){el.innerHTML='<p class="sub small">2回分の入力がたまるとグラフが出ます。</p>';return}
-  const W=Math.max(260,el.clientWidth),H=230,L=58,R=14,T=16,B=28, ys=pts.map(p=>p.y);
+  const W=Math.max(260,el.clientWidth),L=58,R=14,T=16,B=28, ys=pts.map(p=>p.y);
   let lo=zero?Math.min(0,...ys):Math.min(...ys), hi=Math.max(...ys); if(hi===lo){hi+=1e4;lo-=1e4}
-  const rough=(hi-lo)/4,p10=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(k=>k*p10).find(k=>k>=rough);
+  const rough=Math.max(1e4,(hi-lo)/4),p10=10**Math.floor(Math.log10(rough)),step=[1,2,2.5,5,10].map(k=>k*p10).find(k=>k>=rough&&k%1e4===0); // 目盛りは万円単位の切りのよい額
   lo=Math.floor(lo/step)*step; hi=Math.ceil(hi/step)*step;
   const x0=pts[0].x,x1=pts.at(-1).x, X=v=>L+(v-x0)/(x1-x0)*(W-L-R), Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
   let g=''; for(let v=lo;v<=hi+step/2;v+=step) g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(v)+4}" text-anchor="end">${man(v)}</text>`;
   let last=Infinity; for(let i=pts.length-1;i>=0;i--){const x=X(pts[i].x); if(last-x>=46){g+=`<text x="${Math.min(x,W-R-10)}" y="${H-8}" text-anchor="middle">${pts[i].tick}</text>`;last=x}}
   const path=pts.map((p,i)=>(i?'L':'M')+X(p.x).toFixed(1)+' '+Y(p.y).toFixed(1)).join('');
   const e=pts.at(-1);
-  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}${zero?`<path d="${path}L${X(x1)} ${Y(Math.max(lo,0))}L${X(x0)} ${Y(Math.max(lo,0))}Z" fill="var(--s1)" opacity=".1"/>`:''}
-    <path d="${path}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}${zero?`<path d="${path}L${X(x1)} ${Y(Math.max(lo,0))}L${X(x0)} ${Y(Math.max(lo,0))}Z" fill="${col}" opacity=".1"/>`:''}
+    <path d="${path}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
     <line class="cross" y1="${T}" y2="${H-B}" stroke="var(--sub)" visibility="hidden"/>
-    <circle class="mk" cx="${X(e.x)}" cy="${Y(e.y)}" r="5" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"/></svg><div class="tip" hidden></div>`;
-  el.tabIndex=0; el.setAttribute('role','img'); el.setAttribute('aria-label',`総資産の推移。${pts[0].label} ${yen(pts[0].y)}円から ${e.label} ${yen(e.y)}円`);
+    <circle class="mk" cx="${X(e.x)}" cy="${Y(e.y)}" r="5" fill="${col}" stroke="var(--surface)" stroke-width="2"/></svg><div class="tip" hidden></div>`;
+  el.tabIndex=0; el.setAttribute('role','img'); el.setAttribute('aria-label',`${name}の推移。${pts[0].label} ${yen(pts[0].y)}円から ${e.label} ${yen(e.y)}円`);
   const tip=el.querySelector('.tip'),cr=el.querySelector('.cross'),mk=el.querySelector('.mk'); let k=pts.length-1;
   const show=i=>{k=i;const p=pts[i],x=X(p.x);cr.setAttribute('x1',x);cr.setAttribute('x2',x);cr.setAttribute('visibility','visible');mk.setAttribute('cx',x);mk.setAttribute('cy',Y(p.y));
     tip.hidden=false;tip.textContent=`${p.label}　${yen(p.y)}円`;tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,x-tip.offsetWidth/2))+'px'};
@@ -314,7 +315,9 @@ function renderHome(){
     ${movers.length?`<div class="movers small"><span class="sub">主な動き</span>　${movers.map(x=>`<span style="display:inline-block;margin-right:16px">${esc(x.n)} ${D(x.d)}</span>`).join('')}</div>`:''}
     ${miss.length?`<p class="small sub" style="margin-top:10px">未入力の${miss.length}件（${miss.map(i=>esc(nameAt(i,m))).join('、')}）は前回の額で計算しています。<button class="link" data-go="${m}">入力する</button></p>`:''}
   </div>
-  <div class="home-grid"><div class="card"><div class="row"><h2 style="margin:0">総資産の推移</h2><div class="seg"><button data-range="year" aria-pressed="${ui.range==='year'}">1年</button><button data-range="all" aria-pressed="${ui.range==='all'}">全期間</button></div></div><div class="chart" id="chart"></div></div>
+  <div class="home-grid"><div class="card"><div class="row"><h2 style="margin:0">総資産の推移</h2><div class="seg"><button data-range="year" aria-pressed="${ui.range==='year'}">1年</button><button data-range="all" aria-pressed="${ui.range==='all'}">全期間</button></div></div><div class="chart" id="chart"></div>
+    ${[['cash','現金資産',c],['stock','株式資産',s]].map(([g,n,v])=>`<div class="subchart"><div class="row"><h3>${n}の推移</h3><b class="num">${yen(v)}円</b></div><div class="chart" id="chart_${g}"></div></div>`).join('')}
+    ${ui.range==='all'?`<p class="small sub" style="margin-top:8px">現金と株式は、分けて入力した${mName(ms[0])}からの表示です。</p>`:''}</div>
   <div class="card"><div class="row"><h2>内訳</h2><span class="sub small" style="margin-bottom:12px">右端は${p?(mGap(p,m)===1?'前月比':'前回比'):'前月比'}</span></div>
     ${c>=0&&s>=0&&t>0?`<div class="split" role="img" aria-label="現金・預金 ${pct(c,t)}、株式・投資 ${pct(s,t)}">${c?`<i style="flex:${c/t};background:var(--s1)"></i>`:''}${s?`<i style="flex:${s/t};background:var(--s2)"></i>`:''}</div>`:''}
     ${grp('cash','var(--s1)')}${grp('stock','var(--s2)')}
@@ -330,6 +333,10 @@ function splitCard(p,m,y){
     ${row('株式差額','stock','head')}${row('積立投資','t','in')}${row('持株の購入','k','in')}${has('endS')?row('終了した項目','endS','in'):''}${row('値動き','gain','in key')}${note}`;
 }
 function drawHomeChart(m){
+  // 現金と株式の内訳は月末の残高にしかないので、全期間でも月ごとの点で描く
+  const all=ui.range!=='year', since=mAdd(m,-12), sub=recorded().filter(x=>x<=m&&(all||x>=since));
+  for(const [g,n,col] of [['cash','現金資産','var(--s1)'],['stock','株式資産','var(--s2)']])
+    lineChart($('#chart_'+g),sub.map(x=>({x:monthX(x),y:total(x,g),label:mName(x),tick:all?`${x.slice(2,4)}/${+x.slice(5)}`:+x.slice(5)+'月'})),all,n,col,180);
   if(ui.range==='year'){
     const from=mAdd(m,-12);
     lineChart($('#chart'),recorded().filter(x=>x>=from&&x<=m).map(x=>({x:monthX(x),y:total(x),label:mName(x),tick:+x.slice(5)+'月'})),false);
