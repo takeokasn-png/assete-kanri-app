@@ -57,9 +57,8 @@ h2{font-size:16px;margin-bottom:12px}
 
 /* まとめ */
 .hero-num{font-size:46px;font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:6px 0 14px;white-space:nowrap}
-.deltas{display:flex;flex-wrap:wrap;gap:10px 36px}
-.deltas b{display:block;font-size:20px;line-height:1.35}
-.spbox{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.spbox{max-width:560px}
+.sp.total{font-size:16px;font-weight:700;padding-bottom:12px}.sp.total+.sp{border-top:1px solid var(--line)}
 .sp{display:grid;grid-template-columns:minmax(0,1fr) 96px 96px;gap:8px;padding:3px 0;align-items:baseline;text-align:right}
 .sp>:first-child{text-align:left}.sp.head{font-weight:700;padding-top:10px}.sp.in{font-size:13px}.sp.in>:first-child{padding-left:14px;color:var(--sub)}.sp.key,.sp.key>:first-child{font-weight:700;color:var(--text)}
 .movers{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
@@ -152,7 +151,7 @@ summary{cursor:pointer;font-weight:700;font-size:16px}
 <header><div class="bar">
   <h1><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 160 160"><rect width="160" height="160" rx="36" fill="#1b64be"/><path d="M32 112L64 82L90 98L128 48" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="48" r="13" fill="#ffc94d"/></svg>資産管理</h1>
   <nav aria-label="画面">
-    <button data-tab="home">まとめ</button><button data-tab="input">入力</button><button data-tab="history">推移</button><button data-tab="flow">収支</button><button data-tab="settings">設定</button>
+    <button data-tab="home">まとめ</button><button data-tab="history">推移</button><button data-tab="flow">収支</button><button data-tab="input">入力</button><button data-tab="settings">設定</button>
   </nav>
 </div></header>
 <main id="main"></main>
@@ -163,6 +162,7 @@ summary{cursor:pointer;font-weight:700;font-size:16px}
 'use strict';
 /* ===== データ =====
    月末の残高を 'YYYY-MM' ごとに持つ。旧版の「1月1日」は前年12月末と同じ扱い。
+   years の year は「その年の1月1日」のまま持ち、画面では締めた年（year-1）で見せる。
    旧版の保存データ(assetData2026v2 など)は読むだけで、書き換えも削除もしない。 */
 const KEY='assetApp3', PREV='assetApp3_prev', BROKEN='assetApp3_broken';
 const GROUPS={cash:'現金・預金',stock:'株式・投資',ref:'参考（総資産に含めない）'};
@@ -309,8 +309,8 @@ function renderHome(){
   <div class="card"><div class="row"><h2 style="margin:0">${mName(m)}の総資産</h2><div style="display:flex;gap:6px">
     <button class="btn icon" data-home="${p||''}" ${p?'':'disabled'} aria-label="前の月">‹</button><button class="btn icon" data-home="${ms[at+1]||''}" ${ms[at+1]?'':'disabled'} aria-label="次の月">›</button></div></div>
     <div class="hero-num">${yen(t)}<span style="font-size:.5em">円</span></div>
-    <div class="deltas"><div><span class="sub small">${pName}</span>${D(dp,'b')}</div><div><span class="sub small">${y}年の年初から</span>${D(dy,'b')}</div></div>
-    ${splitCard(p,m,pName,y)}
+    <div class="spbox"><div class="sp small sub"><span></span><span>${pName}</span><span>年初から</span></div>
+    <div class="sp total"><span>総資産</span>${D(dp)}${D(dy)}</div>${splitCard(p,m,y)}</div>
     ${movers.length?`<div class="movers small"><span class="sub">主な動き</span>　${movers.map(x=>`<span style="display:inline-block;margin-right:16px">${esc(x.n)} ${D(x.d)}</span>`).join('')}</div>`:''}
     ${miss.length?`<p class="small sub" style="margin-top:10px">未入力の${miss.length}件（${miss.map(i=>esc(nameAt(i,m))).join('、')}）は前回の額で計算しています。<button class="link" data-go="${m}">入力する</button></p>`:''}
   </div>
@@ -321,21 +321,20 @@ function renderHome(){
     ${ref.length?`<p class="small sub">${ref.map(i=>`${esc(nameAt(i,m))} <span class="num">${yen(val(i,m))}</span>`).join('、')} を含めると <span class="num">${yen(t+ref.reduce((a,i)=>a+val(i,m),0))}円</span></p>`:''}</div></div>`;
   drawHomeChart(m);
 }
-function splitCard(p,m,pName,y){
+function splitCard(p,m,y){
   const ds=`${y-1}-12`, a=splitGap(p,m), b=splitGap(ds,m); if(!a&&!b) return '';
   const row=(n,k,c='')=>`<div class="sp ${c}"><span>${n}</span>${[a,b].map(r=>r?D(r[k]):'<span class="sub">—</span>').join('')}</div>`, has=k=>a?.[k]||b?.[k];
   const neg=r=>r&&{...r,t:r.t==null?null:-r.t}, out=[a,b].map(neg), w=b||a, noF=w.noF, noI=w.noI;
   const note=noF.length||noI.length?`<p class="small sub" style="margin-top:10px">${noF.length?`${mList(noF)}の収支が未入力です。<button class="link" data-flowgo="${noF[0]}">収支を入れる</button>`:''}${noI.length?`${mList(noI)}の積立投資か持株の購入が未入力です。<button class="link" data-flowgo="${noI[0]}">投資額を入れる</button>`:''}</p>`:'';
-  return `<div class="spbox"><div class="sp small sub"><span></span><span>${pName}</span><span>年初から</span></div>
-    ${row('現金差額','cash','head')}${row('収支の差引','flow','in')}<div class="sp in"><span>積立投資へ</span>${out.map(r=>r?D(r.t):'<span class="sub">—</span>').join('')}</div>${has('endC')?row('終了した項目','endC','in'):''}${row('記録との差','rest','in')}
-    ${row('株式差額','stock','head')}${row('積立投資','t','in')}${row('持株の購入','k','in')}${has('endS')?row('終了した項目','endS','in'):''}${row('値動き','gain','in key')}${note}</div>`;
+  return `${row('現金差額','cash','head')}${row('収支の差引','flow','in')}<div class="sp in"><span>積立投資へ</span>${out.map(r=>r?D(r.t):'<span class="sub">—</span>').join('')}</div>${has('endC')?row('終了した項目','endC','in'):''}${row('記録との差','rest','in')}
+    ${row('株式差額','stock','head')}${row('積立投資','t','in')}${row('持株の購入','k','in')}${has('endS')?row('終了した項目','endS','in'):''}${row('値動き','gain','in key')}${note}`;
 }
 function drawHomeChart(m){
   if(ui.range==='year'){
     const from=mAdd(m,-12);
     lineChart($('#chart'),recorded().filter(x=>x>=from&&x<=m).map(x=>({x:monthX(x),y:total(x),label:mName(x),tick:+x.slice(5)+'月'})),false);
   }else{
-    const pts=yearList().filter(y=>y.year<=monthX(m)).map(y=>({x:y.year,y:y.total,label:`${y.year}年はじめ`,tick:String(y.year)}));
+    const pts=yearList().filter(y=>y.year<=monthX(m)).map(y=>({x:y.year,y:y.total,label:`${y.year-1}年末`,tick:String(y.year-1)}));
     if(!pts.length||pts.at(-1).x<monthX(m)) pts.push({x:monthX(m),y:total(m),label:mName(m),tick:'現在'});
     lineChart($('#chart'),pts,true);
   }
@@ -390,7 +389,7 @@ function renderHistory(){
       <div class="meter"><i style="width:${Math.max(0,c)/max*100}%;background:var(--s1)"></i><i style="width:${Math.max(0,s)/max*100}%;background:var(--s2)"></i></div><div class="small sub num" style="margin-top:4px">現金 ${man(c)}　株式 ${man(s)}</div>${g?gapLine([['現金差額',g.cash],['株式差額',g.stock],['値動き',g.gain]]):''}</button>`}).reverse().join('');
   }else{
     const ys=yearList(),max=Math.max(1,...ys.map(y=>y.total));
-    body='<p class="small sub">各年の1月1日時点。前年の12月末を入力すると自動で追加されます。差額は、その前の1年間の動きです。</p>'+ys.map((y,k)=>{const p=ys[k-1],d=p?y.total-p.total:null;return `<div class="trow"><div class="tline"><span>${y.year}年${y.age!=null?` <span class="sub small">${y.age}歳</span>`:''}</span><b class="num">${yen(y.total)}</b><span class="d small">${p?D(d):'—'}</span></div>
+    body='<p class="small sub">各年の12月31日時点。12月末を入力すると自動で追加されます。差額は、その年1年間の動きです。</p>'+ys.map((y,k)=>{const p=ys[k-1],d=p?y.total-p.total:null;return `<div class="trow"><div class="tline"><span>${y.year-1}年${y.age!=null?` <span class="sub small">${y.age}歳</span>`:''}</span><b class="num">${yen(y.total)}</b><span class="d small">${p?D(d):'—'}</span></div>
       <div class="row"><div class="meter" style="flex:1"><i style="width:${Math.max(0,y.total)/max*100}%;background:var(--s1)"></i></div><span class="small num sub" style="width:64px;text-align:right">${p&&p.total>0?(d>=0?'+':'−')+Math.abs(d/p.total*100).toFixed(1)+'%':''}</span></div>${yearGap(p,y)}</div>`}).reverse().join('');
   }
   main.innerHTML=`<div class="card narrow"><div class="row" style="margin-bottom:14px"><h2 style="margin:0">推移</h2><div class="seg"><button data-hist="month" aria-pressed="${isM}">月ごと</button><button data-hist="year" aria-pressed="${!isM}">年ごと</button></div></div>${body||'<p class="sub">まだ入力がありません。</p>'}</div>`;
@@ -497,9 +496,9 @@ function renderSettings(){
     <form class="add" id="add"><input class="grow" id="newname" placeholder="新しい項目名" aria-label="新しい項目名"><select id="newgroup" aria-label="分類">${opts('cash')}</select><button class="btn main">追加</button></form></div>
   ${lockCard()}
   <div class="card"><h2>画面の色</h2><div class="seg">${[['auto','自動'],['light','ライト'],['dark','ダーク']].map(([k,n])=>`<button data-theme-set="${k}" aria-pressed="${k===theme}">${n}</button>`).join('')}</div></div>
-  <details class="card" id="years" ${openYears?'open':''}><summary>過去の年の総資産を直す</summary><p class="small sub" style="margin:8px 0">左から、年・年齢・1月1日時点の総資産。月ごとの記録がある年は自動計算です。</p>
-    ${S.years.map(y=>{const auto=months.includes(`${y.year-1}-12`);return `<div class="yset" data-y="${y.year}"><b class="num">${y.year}年</b><input inputmode="numeric" data-yf="age" aria-label="${y.year}年の年齢" value="${y.age??''}"><input inputmode="numeric" data-yf="total" aria-label="${y.year}年の総資産" value="${auto?yen(yearTotal(y.year)):y.total==null?'':yen(y.total)}" ${auto?'disabled':''}><button class="btn icon danger" data-ydel aria-label="${y.year}年を削除" ${auto?'disabled':''}>×</button></div>`}).join('')}
-    <form class="add" id="addyear"><input id="newyear" class="grow" inputmode="numeric" placeholder="追加する年（例：2011）" aria-label="追加する年"><button class="btn">年を追加</button></form></details></div>`;
+  <details class="card" id="years" ${openYears?'open':''}><summary>過去の年の総資産を直す</summary><p class="small sub" style="margin:8px 0">左から、年・年齢・12月31日時点の総資産。月ごとの記録がある年は自動計算です。</p>
+    ${S.years.map(y=>{const auto=months.includes(`${y.year-1}-12`);return `<div class="yset" data-y="${y.year}"><b class="num">${y.year-1}年</b><input inputmode="numeric" data-yf="age" aria-label="${y.year-1}年の年齢" value="${y.age??''}"><input inputmode="numeric" data-yf="total" aria-label="${y.year-1}年の総資産" value="${auto?yen(yearTotal(y.year)):y.total==null?'':yen(y.total)}" ${auto?'disabled':''}><button class="btn icon danger" data-ydel aria-label="${y.year-1}年を削除" ${auto?'disabled':''}>×</button></div>`}).join('')}
+    <form class="add" id="addyear"><input id="newyear" class="grow" inputmode="numeric" placeholder="追加する年（例：2010）" aria-label="追加する年"><button class="btn">年を追加</button></form></details></div>`;
 }
 function exportFile(){
   const now=new Date(), prev=S.lastBackup; S.lastBackup=now.toISOString();
@@ -591,7 +590,7 @@ document.addEventListener('click',e=>{
   else if(d.mv){const k=S.items.indexOf(itemOf(b)),t=k+ +d.mv;[S.items[k],S.items[t]]=[S.items[t],S.items[k]];save();render()}
   else if('end' in d){const i=itemOf(b);if(i.end)i.end=null;else{const k=Object.keys(S.rec).filter(m=>raw(i.id,m)!=null).sort().pop();if(!k){toast('記録がない項目です。不要なら削除してください');return}if(!confirm(`「${i.name}」を${mName(k)}で終了にしますか？\n次の月からは総資産に含めません。`))return;i.end=k}save();render()}
   else if('del' in d){const i=itemOf(b);if(confirm(`「${i.name}」を過去の金額ごと削除しますか？\n過去の総資産も変わります。元に戻せません。`)){S.items=S.items.filter(x=>x!==i);for(const m of Object.keys(S.rec))setVal(i.id,m,null);save();render()}}
-  else if('ydel' in d){const y=+b.closest('[data-y]').dataset.y;if(confirm(`${y}年の総資産を削除しますか？`)){S.years=S.years.filter(x=>x.year!==y);save();render()}}
+  else if('ydel' in d){const y=+b.closest('[data-y]').dataset.y;if(confirm(`${y-1}年の総資産を削除しますか？`)){S.years=S.years.filter(x=>x.year!==y);save();render()}}
 });
 main.addEventListener('input',e=>{
   const r=e.target.closest('.frow'); if(!r) return; const v=parse(e.target.value);
@@ -612,7 +611,7 @@ main.addEventListener('submit',e=>{
   e.preventDefault();
   if(['unlock','pwon','pwoff'].includes(e.target.id)){lockSubmit(e.target);return}
   if(e.target.id==='add'){const n=$('#newname').value.trim();if(!n||S.items.some(i=>i.name===n)){toast(n?'同じ名前の項目があります':'項目名を入れてください');return}S.items.push({id:newId(),name:n,group:$('#newgroup').value,end:null});save();render();toast(`「${n}」を追加しました`)}
-  if(e.target.id==='addyear'){const y=parse($('#newyear').value);if(!(y>=1900&&y<=2200)||S.years.some(x=>x.year===y)){toast('まだない年を西暦で入れてください');return}S.years.push({year:y,age:ageOf(y),total:null});S.years.sort((a,b)=>a.year-b.year);save();render()}
+  if(e.target.id==='addyear'){const y=parse($('#newyear').value)+1;if(!(y>1900&&y<=2200)||S.years.some(x=>x.year===y)){toast('まだない年を西暦で入れてください');return}S.years.push({year:y,age:ageOf(y),total:null});S.years.sort((a,b)=>a.year-b.year);save();render()}
 });
 $('#file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(f)restore(await f.text())};
 const mq=matchMedia('(prefers-color-scheme: dark)');
