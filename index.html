@@ -59,6 +59,9 @@ h2{font-size:16px;margin-bottom:12px}
 .hero-num{font-size:46px;font-weight:700;line-height:1.2;letter-spacing:-.02em;margin:6px 0 14px;white-space:nowrap}
 .deltas{display:flex;flex-wrap:wrap;gap:10px 36px}
 .deltas b{display:block;font-size:20px;line-height:1.35}
+.spbox{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.sp{display:grid;grid-template-columns:minmax(0,1fr) 96px 96px;gap:8px;padding:3px 0;align-items:baseline;text-align:right}
+.sp>:first-child{text-align:left}.sp.head{font-weight:700;padding-top:10px}.sp.in{font-size:13px}.sp.in>:first-child{padding-left:14px;color:var(--sub)}.sp.key,.sp.key>:first-child{font-weight:700;color:var(--text)}
 .movers{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .home-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
 .seg{display:inline-flex;background:var(--sunk);border-radius:9px;padding:3px}
@@ -104,6 +107,7 @@ button.trow:hover{background:var(--sunk)}
 .tline .d{text-align:right}
 .meter{height:8px;background:var(--sunk);border-radius:4px;margin-top:7px;display:flex;gap:2px}
 .meter i{border-radius:4px;height:8px}
+.gaps{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:4px}
 .legend{display:flex;gap:16px;font-size:13px;color:var(--sub);margin-bottom:4px}
 .legend span{display:flex;align-items:center;gap:6px}
 
@@ -200,9 +204,9 @@ function clean(d){
   for(const m of Object.keys(d.rec)) if(isMonth(m)) for(const id of Object.keys(d.rec[m]||{})) if(ids.has(id)&&isNum(d.rec[m][id])) (s.rec[m]=s.rec[m]||{})[id]=d.rec[m][id];
   for(const y of d.years) if(y&&Number.isInteger(y.year)&&!s.years.some(x=>x.year===y.year)) s.years.push({year:y.year,age:isNum(y.age)?y.age:null,total:isNum(y.total)?y.total:null});
   s.years.sort((a,b)=>a.year-b.year);
-  // 月ごとの総収入(i)と総支出(e)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
+  // 月ごとの総収入(i)と総支出(e)、毎月の積立投資(t)と持株の購入(k)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
   s.flow=null;
-  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e']) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
+  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e','t','k']) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
   return s;
 }
 const keepFlow=n=>{if(!n.flow)n.flow=S?.flow||{};return n};
@@ -306,6 +310,7 @@ function renderHome(){
     <button class="btn icon" data-home="${p||''}" ${p?'':'disabled'} aria-label="前の月">‹</button><button class="btn icon" data-home="${ms[at+1]||''}" ${ms[at+1]?'':'disabled'} aria-label="次の月">›</button></div></div>
     <div class="hero-num">${yen(t)}<span style="font-size:.5em">円</span></div>
     <div class="deltas"><div><span class="sub small">${pName}</span>${D(dp,'b')}</div><div><span class="sub small">${y}年の年初から</span>${D(dy,'b')}</div></div>
+    ${splitCard(p,m,pName,y)}
     ${movers.length?`<div class="movers small"><span class="sub">主な動き</span>　${movers.map(x=>`<span style="display:inline-block;margin-right:16px">${esc(x.n)} ${D(x.d)}</span>`).join('')}</div>`:''}
     ${miss.length?`<p class="small sub" style="margin-top:10px">未入力の${miss.length}件（${miss.map(i=>esc(nameAt(i,m))).join('、')}）は前回の額で計算しています。<button class="link" data-go="${m}">入力する</button></p>`:''}
   </div>
@@ -315,6 +320,15 @@ function renderHome(){
     ${grp('cash','var(--s1)')}${grp('stock','var(--s2)')}
     ${ref.length?`<p class="small sub">${ref.map(i=>`${esc(nameAt(i,m))} <span class="num">${yen(val(i,m))}</span>`).join('、')} を含めると <span class="num">${yen(t+ref.reduce((a,i)=>a+val(i,m),0))}円</span></p>`:''}</div></div>`;
   drawHomeChart(m);
+}
+function splitCard(p,m,pName,y){
+  const ds=`${y-1}-12`, a=splitGap(p,m), b=splitGap(ds,m); if(!a&&!b) return '';
+  const row=(n,k,c='')=>`<div class="sp ${c}"><span>${n}</span>${[a,b].map(r=>r?D(r[k]):'<span class="sub">—</span>').join('')}</div>`, has=k=>a?.[k]||b?.[k];
+  const neg=r=>r&&{...r,t:r.t==null?null:-r.t}, out=[a,b].map(neg), w=b||a, noF=w.noF, noI=w.noI;
+  const note=noF.length||noI.length?`<p class="small sub" style="margin-top:10px">${noF.length?`${mList(noF)}の収支が未入力です。<button class="link" data-flowgo="${noF[0]}">収支を入れる</button>`:''}${noI.length?`${mList(noI)}の積立投資か持株の購入が未入力です。<button class="link" data-flowgo="${noI[0]}">投資額を入れる</button>`:''}</p>`:'';
+  return `<div class="spbox"><div class="sp small sub"><span></span><span>${pName}</span><span>年初から</span></div>
+    ${row('現金差額','cash','head')}${row('収支の差引','flow','in')}<div class="sp in"><span>積立投資へ</span>${out.map(r=>r?D(r.t):'<span class="sub">—</span>').join('')}</div>${has('endC')?row('終了した項目','endC','in'):''}${row('記録との差','rest','in')}
+    ${row('株式差額','stock','head')}${row('積立投資','t','in')}${row('持株の購入','k','in')}${has('endS')?row('終了した項目','endS','in'):''}${row('値動き','gain','in key')}${note}</div>`;
 }
 function drawHomeChart(m){
   if(ui.range==='year'){
@@ -357,23 +371,52 @@ function setVal(id,m,v){
 }
 
 /* ===== 推移 ===== */
+const gapLine=l=>`<div class="gaps small">${l.map(([n,v])=>`<span><span class="sub">${n}</span> ${D(v)}</span>`).join('')}</div>`;
+// 1年分の内訳。前後の12月末の残高があれば現金と株式に、なければ収支の差引とその残りに分ける
+function yearGap(p,y){
+  if(!p||p.year!==y.year-1) return '';
+  const g=recorded().includes(`${p.year}-12`)?splitGap(`${p.year-1}-12`,`${p.year}-12`):null;
+  if(g) return gapLine([['現金差額',g.cash],['株式差額',g.stock],['値動き',g.gain]]);
+  const ms=Array.from({length:12},(_,k)=>`${p.year}-${String(k+1).padStart(2,'0')}`), no=ms.filter(m=>flowOf(m,'i')==null||flowOf(m,'e')==null);
+  if(no.length===12) return ''; if(no.length) return `<p class="small sub">${p.year}年の${mList(no)}の収支が未入力です</p>`;
+  const f=ms.reduce((a,m)=>a+flowOf(m,'i')-flowOf(m,'e'),0); return gapLine([['収支の差引',f],['株式など',y.total-p.total-f]]);
+}
 function renderHistory(){
   const isM=ui.hist==='month'; let body='';
   if(isM){
     const ms=recorded(), max=Math.max(1,...ms.map(m=>total(m)));
     body=`<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>現金・預金</span><span><i class="dot" style="background:var(--s2)"></i>株式・投資</span></div>`+
-    ms.map((m,k)=>{const c=total(m,'cash'),s=total(m,'stock'),p=ms[k-1];return `<button class="trow" data-open="${m}"><div class="tline"><span>${mName(m)}</span><b class="num">${yen(total(m))}</b>${p?D(total(m)-total(p),'span','d small'):'<span class="d sub small">—</span>'}</div>
-      <div class="meter"><i style="width:${Math.max(0,c)/max*100}%;background:var(--s1)"></i><i style="width:${Math.max(0,s)/max*100}%;background:var(--s2)"></i></div><div class="small sub num" style="margin-top:4px">現金 ${man(c)}　株式 ${man(s)}</div></button>`}).reverse().join('');
+    ms.map((m,k)=>{const c=total(m,'cash'),s=total(m,'stock'),p=ms[k-1],g=splitGap(p,m);return `<button class="trow" data-open="${m}"><div class="tline"><span>${mName(m)}</span><b class="num">${yen(total(m))}</b>${p?D(total(m)-total(p),'span','d small'):'<span class="d sub small">—</span>'}</div>
+      <div class="meter"><i style="width:${Math.max(0,c)/max*100}%;background:var(--s1)"></i><i style="width:${Math.max(0,s)/max*100}%;background:var(--s2)"></i></div><div class="small sub num" style="margin-top:4px">現金 ${man(c)}　株式 ${man(s)}</div>${g?gapLine([['現金差額',g.cash],['株式差額',g.stock],['値動き',g.gain]]):''}</button>`}).reverse().join('');
   }else{
     const ys=yearList(),max=Math.max(1,...ys.map(y=>y.total));
-    body='<p class="small sub">各年の1月1日時点。前年の12月末を入力すると自動で追加されます。</p>'+ys.map((y,k)=>{const p=ys[k-1],d=p?y.total-p.total:null;return `<div class="trow"><div class="tline"><span>${y.year}年${y.age!=null?` <span class="sub small">${y.age}歳</span>`:''}</span><b class="num">${yen(y.total)}</b><span class="d small">${p?D(d):'—'}</span></div>
-      <div class="row"><div class="meter" style="flex:1"><i style="width:${Math.max(0,y.total)/max*100}%;background:var(--s1)"></i></div><span class="small num sub" style="width:64px;text-align:right">${p&&p.total>0?(d>=0?'+':'−')+Math.abs(d/p.total*100).toFixed(1)+'%':''}</span></div></div>`}).reverse().join('');
+    body='<p class="small sub">各年の1月1日時点。前年の12月末を入力すると自動で追加されます。差額は、その前の1年間の動きです。</p>'+ys.map((y,k)=>{const p=ys[k-1],d=p?y.total-p.total:null;return `<div class="trow"><div class="tline"><span>${y.year}年${y.age!=null?` <span class="sub small">${y.age}歳</span>`:''}</span><b class="num">${yen(y.total)}</b><span class="d small">${p?D(d):'—'}</span></div>
+      <div class="row"><div class="meter" style="flex:1"><i style="width:${Math.max(0,y.total)/max*100}%;background:var(--s1)"></i></div><span class="small num sub" style="width:64px;text-align:right">${p&&p.total>0?(d>=0?'+':'−')+Math.abs(d/p.total*100).toFixed(1)+'%':''}</span></div>${yearGap(p,y)}</div>`}).reverse().join('');
   }
   main.innerHTML=`<div class="card narrow"><div class="row" style="margin-bottom:14px"><h2 style="margin:0">推移</h2><div class="seg"><button data-hist="month" aria-pressed="${isM}">月ごと</button><button data-hist="year" aria-pressed="${!isM}">年ごと</button></div></div>${body||'<p class="sub">まだ入力がありません。</p>'}</div>`;
 }
 
 /* ===== 収支 ===== */
 const flowOf=(m,k)=>S.flow[m]?.[k]??null;
+const hasFlow=m=>flowOf(m,'i')!=null||flowOf(m,'e')!=null;
+const flowMonths=()=>Object.keys(S.flow).filter(hasFlow).sort();
+// 積立額・購入額は、入れた月から次に変えるまで同じ額が続く
+const invFrom=(m,k)=>Object.keys(S.flow).filter(x=>x<=m&&flowOf(x,k)!=null).sort().pop()||null;
+const invAt=(m,k)=>{const x=invFrom(m,k);return x?flowOf(x,k):null};
+// p 月末から m 月末までの増減を、現金と株式に分ける
+function splitGap(p,m){
+  if(!p||p>=m||!recorded().includes(p)) return null;
+  const ms=[];for(let x=mAdd(p,1);x<=m;x=mAdd(x,1))ms.push(x);
+  const noF=ms.filter(x=>flowOf(x,'i')==null||flowOf(x,'e')==null), noI=ms.filter(x=>invAt(x,'t')==null||invAt(x,'k')==null), sum=f=>ms.reduce((a,x)=>a+f(x),0);
+  const ended=g=>S.items.filter(i=>i.group===g&&active(i,p)&&!active(i,m)).reduce((a,i)=>a-(val(i,p)??0),0); // 終了して総資産から外れた分
+  const r={noF,noI,cash:total(m,'cash')-total(p,'cash'),stock:total(m,'stock')-total(p,'stock'),endC:ended('cash'),endS:ended('stock')};
+  r.flow=noF.length?null:sum(x=>flowOf(x,'i')-flowOf(x,'e'));
+  r.t=noI.length?null:sum(x=>invAt(x,'t')); r.k=noI.length?null:sum(x=>invAt(x,'k'));
+  r.gain=noI.length?null:r.stock-r.endS-r.t-r.k;               // 値動き
+  r.rest=r.flow==null||r.t==null?null:r.cash-r.endC-r.flow+r.t; // 収支の記録と残高の食い違い
+  return r;
+}
+const mList=l=>{const n=l.map(x=>`${+x.slice(5)}月`);return n.length>3?`${n[0]}など${n.length}か月`:n.join('、')};
 const fName=m=>`${+m.slice(0,4)}年${+m.slice(5)}月`;
 function setFlow(m,k,v){
   if(v==null){if(S.flow[m]){delete S.flow[m][k];if(!Object.keys(S.flow[m]).length)delete S.flow[m]}}
@@ -383,15 +426,23 @@ const flowSum=(ms,k)=>{const l=ms.map(m=>flowOf(m,k)).filter(v=>v!=null);return 
 const flowGap=(i,e)=>i==null||e==null?null:i-e;
 function renderFlow(){
   const max=thisMonth(), m=ui.fm=ui.fm||dueMonth(), y=ui.fy=ui.fy||+m.slice(0,4);
-  const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${S.flow[x]?'done':''}" aria-pressed="${x===m}" ${x>max&&!S.flow[x]?'disabled':''}>${k+1}月</button>`}).join('');
-  const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='i'?'next':'done'}" value="${flowOf(m,k)==null?'':yen(flowOf(m,k))}"><div class="prev"></div><div class="diff num"></div></div>`;
+  const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${hasFlow(x)?'done':''}" aria-pressed="${x===m}" ${x>max&&!hasFlow(x)?'disabled':''}>${k+1}月</button>`}).join('');
+  const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowOf(m,k)==null?'':yen(flowOf(m,k))}"><div class="prev"></div><div class="diff num"></div></div>`;
   main.innerHTML=`<div class="narrow"><div class="card" id="flowTop"></div>
-  ${ui.flow==='month'?`<div class="card"><h2>${fName(m)}の収支を入力</h2><div class="months" id="flowMonths" style="margin:0 0 8px">${chips}</div>${field('i','総収入')}${field('e','総支出')}<p class="small sub" style="margin-top:10px">入力すると自動で保存します。</p></div>`:''}
+  ${ui.flow==='month'?`<div class="card"><h2>${fName(m)}の収支を入力</h2><div class="months" id="flowMonths" style="margin:0 0 8px">${chips}</div>${field('i','総収入（手取り）')}${field('e','総支出')}<p class="small sub" style="margin-top:10px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
+  <div class="card"><h2 style="margin-bottom:4px">毎月の投資額</h2><p class="small sub">${fName(m)}から先に、次に変えるまで同じ額で計算します。投資がなければ0を入れてください。</p>${field('t','積立投資')}${field('k','持株の購入（奨励金を含む）')}</div>`:''}
   <div class="card" id="flowList"></div></div>`;
   paintFlow();
 }
+function paintInv(){
+  for(const k of ['t','k']){
+    const r=main.querySelector(`.frow[data-flow="${k}"]`); if(!r) return;
+    const x=invFrom(ui.fm,k); r.querySelector('.prev').textContent=!x?'未入力':x===ui.fm?'この月から反映':`空欄なら${fName(x)}からの ${yen(flowOf(x,k))} のまま`;
+  }
+}
 function paintFlow(){
-  const isM=ui.flow==='month', y=ui.fy, all=Object.keys(S.flow).sort(), last=Math.max(+thisMonth().slice(0,4),...all.map(m=>+m.slice(0,4)));
+  paintInv();
+  const isM=ui.flow==='month', y=ui.fy, all=flowMonths(), last=Math.max(+thisMonth().slice(0,4),...all.map(m=>+m.slice(0,4)));
   const ms=isM?all.filter(m=>+m.slice(0,4)===y):all, ys=[...new Set(all.map(m=>+m.slice(0,4)))];
   const rows=isM?Array.from({length:12},(_,k)=>{const m=`${y}-${String(k+1).padStart(2,'0')}`;return {m,tick:String(k+1),unit:'月',label:fName(m),i:flowOf(m,'i'),e:flowOf(m,'e')}})
     :ys.map(v=>{const l=all.filter(m=>+m.slice(0,4)===v);return {tick:String(v),unit:'',label:`${v}年`,i:flowSum(l,'i'),e:flowSum(l,'e'),n:l.length}});
@@ -406,7 +457,7 @@ function paintFlow(){
   flowChart($('#fchart'),rows);
   const shown=rows.filter(r=>r.i!=null||r.e!=null).reverse();
   $('#flowList').innerHTML=`<h2 style="margin-bottom:4px">${isM?`${y}年の月ごと`:'年ごと'}</h2>`+(shown.length?`<div class="flist sub small"><span></span><span>総収入</span><span>総支出</span><span>差引</span></div>`+shown.map(r=>{const c=`<span>${isM?r.tick+'月':r.label}</span><span class="num">${yen(r.i)}</span><span class="num">${yen(r.e)}</span>${D(flowGap(r.i,r.e))}`;return isM?`<button class="flist" data-fm="${r.m}" aria-label="${r.label}を直す">${c}</button>`:`<div class="flist">${c}</div>`}).join(''):'<p class="sub">まだ入力がありません。</p>');
-  $('#flowMonths')?.querySelectorAll('button').forEach(b=>b.classList.toggle('done',!!S.flow[b.dataset.fm]));
+  $('#flowMonths')?.querySelectorAll('button').forEach(b=>b.classList.toggle('done',hasFlow(b.dataset.fm)));
 }
 // 支出を縦棒、収入を線で重ねる。どちらも円なので目盛りは1つ
 function flowChart(el,rows){
@@ -524,6 +575,7 @@ document.addEventListener('click',e=>{
   else if(d.open){ui.home=d.open;go('home')}
   else if(d.range){ui.range=d.range;render()}
   else if(d.flowv){ui.flow=d.flowv;render()}
+  else if(d.flowgo){ui.fm=d.flowgo;ui.fy=+d.flowgo.slice(0,4);ui.flow='month';go('flow')}
   else if(d.fm){ui.fm=d.fm;ui.fy=+d.fm.slice(0,4);ui.flow='month';render()}
   else if(d.fy){ui.fy=+d.fy;const x=`${d.fy}-${ui.fm.slice(5)}`;ui.fm=x>thisMonth()?thisMonth():x;render()}
   else if(d.hist){ui.hist=d.hist;render()}
