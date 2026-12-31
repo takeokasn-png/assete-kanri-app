@@ -95,6 +95,7 @@ h2{font-size:16px;margin-bottom:12px}
 .frow input[readonly]{background:transparent;border-color:transparent}.frow .fval{font-size:18px;text-align:right;padding-right:13px}#fl_e::placeholder{color:var(--text);opacity:1}
 .frow input:focus{background:var(--surface);border-color:var(--accent)}
 .frow input[aria-invalid="true"]{border-color:var(--down)}
+#fincnote{margin:0;padding:8px 0;border-bottom:1px solid var(--line)}#fincnote:empty{display:none}
 .frow .prev{font-size:13px;color:var(--sub);min-height:26px;display:flex;align-items:center}
 .frow .diff{font-size:13px;text-align:right;min-height:26px}
 .total-bar{position:sticky;bottom:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 20px;box-shadow:0 6px 24px rgba(0,0,0,.14);z-index:3}
@@ -209,9 +210,11 @@ function clean(d){
   s.years.sort((a,b)=>a.year-b.year);
   // 月ごとの総収入(i)と総支出(e)、毎月の積立投資(t)と持株の購入(k)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
   s.flow=null;
-  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e','t','k']) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
+  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e','t','k',...INC.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
   return s;
 }
+// 2026年12月からの収入の内訳。合計を総収入 i としても保存する
+const INC_FROM='2026-12', INC=[['s','給与（手取り）',()=>true],['b','ボーナス（手取り）',n=>n%6===0],['o','その他',()=>true],['c','児童手当',n=>n%2===0]];
 const keepFlow=n=>{if(!n.flow)n.flow=S?.flow||{};return n};
 let S, bootMsg='';
 function load(){
@@ -456,16 +459,20 @@ const fName=m=>`${+m.slice(0,4)}年${+m.slice(5)}月`;
 function setFlow(m,k,v){
   if(v==null){if(S.flow[m]){delete S.flow[m][k];if(!Object.keys(S.flow[m]).length)delete S.flow[m]}}
   else (S.flow[m]=S.flow[m]||{})[k]=v;
+  if(INC.some(x=>x[0]===k)) setFlow(m,'i',hasParts(m)?INC.reduce((a,x)=>a+(flowRaw(m,x[0])??0),0):null);
 }
+const hasParts=m=>INC.some(x=>flowRaw(m,x[0])!=null);
+const incFields=m=>m<INC_FROM?[]:INC.filter(x=>x[2](+m.slice(5))||flowRaw(m,x[0])!=null); // その月に出す欄
 const flowSum=(ms,k)=>{const l=ms.map(m=>flowOf(m,k)).filter(v=>v!=null);return l.length?l.reduce((a,b)=>a+b,0):null};
 const flowGap=(i,e)=>i==null||e==null?null:i-e;
 function renderFlow(){
   const max=thisMonth(), m=ui.fm=ui.fm||dueMonth(), y=ui.fy=ui.fy||+m.slice(0,4);
   const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${hasFlow(x)?'done':''}" aria-pressed="${x===m}" ${x>max&&!hasFlow(x)?'disabled':''}>${k+1}月</button>`}).join('');
-  const lock=k=>flowRaw(m,k)!=null&&ui.fedit!==m, fix=l=>l.some(lock)?'<button class="btn" data-fedit>直す</button>':'';
+  const inc=incFields(m), bare=inc.length>0&&flowRaw(m,'i')!=null&&!hasParts(m); // bare＝合計だけ入っていて内訳がない月
+  const lock=k=>ui.fedit!==m&&(flowRaw(m,k)!=null||bare&&inc.some(x=>x[0]===k)), fix=l=>l.some(lock)?'<button class="btn" data-fedit>直す</button>':'';
   const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowRaw(m,k)==null?'':yen(flowRaw(m,k))}" ${lock(k)?'readonly':''}><div class="prev"></div><div class="diff num"></div></div>`;
   main.innerHTML=`<div class="narrow"><div class="card" id="flowTop"></div>
-  ${ui.flow==='month'?`<div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の収支を入力</h2>${fix(['i','e'])}</div><div class="months" id="flowMonths" style="margin:12px 0 8px">${chips}</div>${field('i','総収入（手取り）')}<div class="frow" id="flive"><span style="font-weight:600">生活での増減</span><b></b></div>${field('e','総支出')}<div id="fauto" class="small sub" style="margin-top:10px"></div><p class="small sub" style="margin-top:6px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
+  ${ui.flow==='month'?`<div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の収支を入力</h2>${fix(['i','e',...inc.map(x=>x[0])])}</div><div class="months" id="flowMonths" style="margin:12px 0 8px">${chips}</div>${inc.length?inc.map(x=>field(x[0],x[1])).join('')+'<div class="frow"><span style="font-weight:600">総収入（合計）</span><b class="num fval" id="finc"></b></div><p class="small sub" id="fincnote"></p>':field('i','総収入（手取り）')}<div class="frow" id="flive"><span style="font-weight:600">生活での増減</span><b></b></div>${field('e','総支出')}<div id="fauto" class="small sub" style="margin-top:10px"></div><p class="small sub" style="margin-top:6px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
   <div class="card"><div class="row"><h2 style="margin:0">毎月の投資額</h2>${fix(['t','k'])}</div><p class="small sub">${fName(m)}から先に、次に変えるまで同じ額で計算します。投資がなければ0を入れてください。</p>${field('t','積立投資')}${field('k','持株の購入（奨励金を含む）')}</div>`:''}
   <div class="card" id="flowList"></div></div>`;
   paintFlow();
@@ -473,6 +480,11 @@ function renderFlow(){
 // 生活での増減と、総支出の自動計算のようす
 function paintAuto(){
   const box=$('#fauto'); if(!box) return; const m=ui.fm, l=liveAt(m), i=flowRaw(m,'i'), e=flowRaw(m,'e'), a=autoE(m), ms=recorded(), p=mAdd(m,-1);
+  if($('#finc')){
+    const fs=incFields(m), blank=fs.filter(x=>flowRaw(m,x[0])==null).map(x=>x[1].replace('（手取り）',''));
+    $('#finc').textContent=i==null?'—':yen(i);
+    $('#fincnote').textContent=i==null?'':!hasParts(m)?`今は合計だけが入っています。「直す」を押して内訳を入れると、総収入は内訳の合計に置き換わります。`:blank.length?`空欄：${blank.join('、')}（なければ空欄のままで大丈夫です）`:'';
+  }
   $('#flive b').outerHTML=D(l,'b','fval');
   $('#fl_e').placeholder=e==null&&a!=null?yen(a):'';
   const why=!ms.includes(m)?`${mName(m)}の残高を入れると、総支出が自動で出ます。`:!ms.includes(p)?`${mName(p)}の残高がないため、総支出は自動で出せません。手で入れてください。`:l==null?'下の積立投資を入れると、総支出が自動で出ます。':i==null?'総収入を入れると、総支出が自動で出ます。':a==null?'現金の増え方が総収入より大きくなっています。総収入のつけ忘れがないか確認してください。':'';
