@@ -210,11 +210,13 @@ function clean(d){
   s.years.sort((a,b)=>a.year-b.year);
   // 月ごとの総収入(i)と総支出(e)、毎月の積立投資(t)と持株の購入(k)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
   s.flow=null;
-  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','e','t','k',...INC.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
+  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','i0','e','t','k',...INC.map(x=>x[0]),...EXP.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&d.flow[m][k]>=0) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
   return s;
 }
-// 2026年12月からの収入の内訳。合計を総収入 i としても保存する
-const INC_FROM='2026-12', INC=[['s','給与（手取り）',()=>true],['b','ボーナス（手取り）',n=>n%6===0],['o','その他',()=>true],['c','児童手当',n=>n%2===0]];
+// 2025年1月からの収入の内訳。合計を総収入 i としても保存する
+const INC_FROM='2025-01', INC=[['s','給与（手取り）',()=>true],['b','ボーナス（手取り）',n=>n%6===0],['o','その他',()=>true],['c','児童手当',n=>n%2===0]];
+// 支出の内訳（同じく2025年1月から）。総支出 e とは別に持ち、総支出を書き換えない
+const EXP=['食品','軽飲食','外食','娯楽','家賃・インフラ','サブスク','日用品','医療・美容','交通・車両','養育','高額','無駄'].map((n,k)=>['x'+(k+1),n]);
 const keepFlow=n=>{if(!n.flow)n.flow=S?.flow||{};return n};
 let S, bootMsg='';
 function load(){
@@ -426,7 +428,8 @@ function renderHistory(){
 
 /* ===== 収支 ===== */
 const flowRaw=(m,k)=>S.flow[m]?.[k]??null;                      // 手で入れた額
-const flowOf=(m,k)=>flowRaw(m,k)??(k==='e'?autoE(m):null);     // 総支出は、手で入れていなければ残高から出した額
+const flowOf=(m,k)=>flowRaw(m,k)??(k==='e'?autoE(m)??expSum(m):null); // 総支出は、手で入れた額 → 残高から出した額 → 項目の合計 の順
+const expSum=m=>{const l=EXP.map(x=>flowRaw(m,x[0])).filter(v=>v!=null);return l.length?l.reduce((a,b)=>a+b,0):null};
 // 生活での増減（投資に回した分を除いた1か月の現金の動き）。前月末と当月末の残高、積立投資がそろったときだけ
 function liveAt(m){
   const p=mAdd(m,-1), ms=recorded(), t=invAt(m,'t'); if(t==null||!ms.includes(p)||!ms.includes(m)) return null;
@@ -457,9 +460,12 @@ function splitGap(p,m){
 const mList=l=>{const n=l.map(x=>`${+x.slice(5)}月`);return n.length>3?`${n[0]}など${n.length}か月`:n.join('、')};
 const fName=m=>`${+m.slice(0,4)}年${+m.slice(5)}月`;
 function setFlow(m,k,v){
+  const inc=INC.some(x=>x[0]===k), had=hasParts(m);
+  if(inc&&!had&&v!=null&&flowRaw(m,'i')!=null) setFlow(m,'i0',flowRaw(m,'i')); // 内訳を入れる前の総収入を控えておく
   if(v==null){if(S.flow[m]){delete S.flow[m][k];if(!Object.keys(S.flow[m]).length)delete S.flow[m]}}
   else (S.flow[m]=S.flow[m]||{})[k]=v;
-  if(INC.some(x=>x[0]===k)) setFlow(m,'i',hasParts(m)?INC.reduce((a,x)=>a+(flowRaw(m,x[0])??0),0):null);
+  if(inc&&hasParts(m)) setFlow(m,'i',INC.reduce((a,x)=>a+(flowRaw(m,x[0])??0),0));
+  else if(inc&&had){setFlow(m,'i',flowRaw(m,'i0'));setFlow(m,'i0',null)} // 内訳を全部消したら元の総収入に戻す
 }
 const hasParts=m=>INC.some(x=>flowRaw(m,x[0])!=null);
 const incFields=m=>m<INC_FROM?[]:INC.filter(x=>x[2](+m.slice(5))||flowRaw(m,x[0])!=null); // その月に出す欄
@@ -473,8 +479,9 @@ function renderFlow(){
   const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowRaw(m,k)==null?'':yen(flowRaw(m,k))}" ${lock(k)?'readonly':''}><div class="prev"></div><div class="diff num"></div></div>`;
   main.innerHTML=`<div class="narrow"><div class="card" id="flowTop"></div>
   ${ui.flow==='month'?`<div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の収支を入力</h2>${fix(['i','e',...inc.map(x=>x[0])])}</div><div class="months" id="flowMonths" style="margin:12px 0 8px">${chips}</div>${inc.length?inc.map(x=>field(x[0],x[1])).join('')+'<div class="frow"><span style="font-weight:600">総収入（合計）</span><b class="num fval" id="finc"></b></div><p class="small sub" id="fincnote"></p>':field('i','総収入（手取り）')}<div class="frow" id="flive"><span style="font-weight:600">生活での増減</span><b></b></div>${field('e','総支出')}<div id="fauto" class="small sub" style="margin-top:10px"></div><p class="small sub" style="margin-top:6px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
+  ${m<INC_FROM?'':`<div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の支出の内訳</h2>${fix(EXP.map(x=>x[0]))}</div>${EXP.map(x=>field(x[0],x[1])).join('')}<div class="frow"><span style="font-weight:600">項目の合計</span><b class="num fval" id="fexp"></b></div><div id="fexpnote" class="small sub" style="margin-top:10px"></div></div>`}
   <div class="card"><div class="row"><h2 style="margin:0">毎月の投資額</h2>${fix(['t','k'])}</div><p class="small sub">${fName(m)}から先に、次に変えるまで同じ額で計算します。投資がなければ0を入れてください。</p>${field('t','積立投資')}${field('k','持株の購入（奨励金を含む）')}</div>`:''}
-  <div class="card" id="flowList"></div></div>`;
+  <div class="card" id="flowInc" hidden></div><div class="card" id="flowExp" hidden></div><div class="card" id="flowList"></div></div>`;
   paintFlow();
 }
 // 生活での増減と、総支出の自動計算のようす
@@ -483,13 +490,19 @@ function paintAuto(){
   if($('#finc')){
     const fs=incFields(m), blank=fs.filter(x=>flowRaw(m,x[0])==null).map(x=>x[1].replace('（手取り）',''));
     $('#finc').textContent=i==null?'—':yen(i);
-    $('#fincnote').textContent=i==null?'':!hasParts(m)?`今は合計だけが入っています。「直す」を押して内訳を入れると、総収入は内訳の合計に置き換わります。`:blank.length?`空欄：${blank.join('、')}（なければ空欄のままで大丈夫です）`:'';
+    const i0=flowRaw(m,'i0'), was=i0==null||!hasParts(m)?'':i0===i?'元の総収入と一致しています。':`元の総収入は ${yen(i0)}円でした（${i<i0?`あと ${yen(i0-i)}円`:`${yen(i-i0)}円多い`}）。`;
+    $('#fincnote').textContent=i==null?'':was+(!hasParts(m)?`今は合計だけが入っています。「直す」を押して内訳を入れると、総収入は内訳の合計に置き換わります。元の額は控えとして残ります。`:blank.length?`空欄：${blank.join('、')}（なければ空欄のままで大丈夫です）`:'');
+  }
+  const xs=expSum(m), tot=e??a;
+  if($('#fexp')){
+    $('#fexp').textContent=xs==null?'—':yen(xs);
+    $('#fexpnote').innerHTML=xs==null?'':tot==null?'総支出がまだ出ないので、今は項目の合計を総支出として使っています。':xs===tot?`総支出 ${yen(tot)}円と一致しています。`:`総支出 ${yen(tot)}円に対して、${xs<tot?`項目に入っていない分が ${yen(tot-xs)}円あります`:`項目の合計が ${yen(xs-tot)}円多いです`}。<button class="link" data-esum>総支出を項目の合計にする</button>`;
   }
   $('#flive b').outerHTML=D(l,'b','fval');
-  $('#fl_e').placeholder=e==null&&a!=null?yen(a):'';
+  $('#fl_e').placeholder=e==null&&(a??xs)!=null?yen(a??xs):'';
   const why=!ms.includes(m)?`${mName(m)}の残高を入れると、総支出が自動で出ます。`:!ms.includes(p)?`${mName(p)}の残高がないため、総支出は自動で出せません。手で入れてください。`:l==null?'下の積立投資を入れると、総支出が自動で出ます。':i==null?'総収入を入れると、総支出が自動で出ます。':a==null?'現金の増え方が総収入より大きくなっています。総収入のつけ忘れがないか確認してください。':'';
   const miss=a!=null&&missing(m).length?`残高が未入力の項目が${missing(m).length}件あり、前回の額で計算しています。`:'';
-  box.innerHTML=e==null?(why||`総支出は自動です（総収入 − 生活での増減）。${miss}`):a==null||a===e?'':`残高から計算すると ${yen(a)}円です。${miss}<button class="link" data-eauto>自動の額にする</button>`;
+  box.innerHTML=e==null?(why?(xs!=null?'今は項目の合計です。':'')+why:`総支出は自動です（総収入 − 生活での増減）。${miss}`):a==null||a===e?'':`残高から計算すると ${yen(a)}円です。${miss}<button class="link" data-eauto>自動の額にする</button>`;
 }
 function paintInv(){
   paintAuto();
@@ -513,9 +526,32 @@ function paintFlow(){
     ${half.length?`<p class="small sub">収入か支出の片方だけの月：${half.map(m=>isM?+m.slice(5)+'月':fName(m)).join('、')}</p>`:''}
     <div class="legend" style="margin-top:14px"><span><i class="key-line"></i>総収入</span><span><i class="dot" style="background:var(--s2)"></i>総支出</span></div><div class="chart" id="fchart"></div>`;
   flowChart($('#fchart'),rows);
+  paintInc(isM,y,ys); paintExp(isM,y,ys);
   const shown=rows.filter(r=>r.i!=null||r.e!=null).reverse();
   $('#flowList').innerHTML=`<h2 style="margin-bottom:4px">${isM?`${y}年の月ごと`:'年ごと'}</h2>`+(shown.length?`<div class="flist sub small"><span></span><span>総収入</span><span>総支出</span><span>差引</span></div>`+shown.map(r=>{const c=`<span>${isM?r.tick+'月':r.label}</span><span class="num">${yen(r.i)}</span><span class="num">${yen(r.e)}</span>${D(flowGap(r.i,r.e))}`;return isM?`<button class="flist" data-fm="${r.m}" aria-label="${r.label}を直す">${c}</button>`:`<div class="flist">${c}</div>`}).join(''):'<p class="sub">まだ入力がありません。</p>');
   $('#flowMonths')?.querySelectorAll('button').forEach(b=>b.classList.toggle('done',hasFlow(b.dataset.fm)));
+}
+// 収入の項目ごとの年間合計。合計だけ入れた月は「内訳なし」に分け、足すと総収入と一致する
+function incYear(y){
+  const ms=flowMonths().filter(m=>+m.slice(0,4)===y), bare=ms.filter(m=>flowRaw(m,'i')!=null&&!hasParts(m));
+  return {rows:INC.map(x=>[x[1].replace('（手取り）',''),flowSum(ms,x[0])]),bare:flowSum(bare,'i'),n:bare.length,total:flowSum(ms,'i')};
+}
+function paintInc(isM,y,ys){
+  const box=$('#flowInc'), y0=+INC_FROM.slice(0,4), l=(isM?[y]:[...ys].reverse()).filter(v=>v>=y0).map(v=>({y:v,...incYear(v)}));
+  box.hidden=!l.length; if(!l.length) return;
+  const items=r=>[...r.rows,...(r.n?[[isM?`内訳なし（${r.n}か月分）`:'内訳なし',r.bare]]:[])];
+  box.innerHTML=isM?`<h2 style="margin-bottom:4px">${y}年の収入の内訳（年間合計）</h2>${items(l[0]).map(([n,v])=>`<div class="trow"><div class="row"><span>${n}</span><b class="num">${yen(v)}</b></div></div>`).join('')}<div class="trow"><div class="row"><span style="font-weight:600">総収入</span><b class="num">${yen(l[0].total)}</b></div></div>`
+    :`<h2 style="margin-bottom:4px">収入の内訳（年間合計）</h2>${l.map(r=>`<div class="trow"><div class="row"><span>${r.y}年</span><b class="num">${yen(r.total)}</b></div><div class="gaps small sub">${items(r).map(([n,v])=>`<span>${n} <span class="num">${yen(v)}</span></span>`).join('')}</div></div>`).join('')}`;
+}
+// 支出の項目ごとの年間合計。項目がない月と、項目に入っていない分を分けて出し、足すと総支出と一致する
+function paintExp(isM,y,ys){
+  const box=$('#flowExp'), y0=+INC_FROM.slice(0,4), l=(isM?[y]:[...ys].reverse()).filter(v=>v>=y0);
+  box.hidden=!l.length; if(!l.length) return;
+  const line=([n,v])=>`<div class="trow"><div class="row"><span>${n}</span><b class="num">${yen(v)}</b></div></div>`;
+  const body=v=>{const ms=flowMonths().filter(m=>+m.slice(0,4)===v), has=ms.filter(m=>expSum(m)!=null), bare=ms.filter(m=>expSum(m)==null&&flowOf(m,'e')!=null), sum=has.reduce((a,m)=>a+expSum(m),0), rest=has.reduce((a,m)=>a+flowOf(m,'e')-expSum(m),0);
+    return {total:flowSum(ms,'e'),rows:[...EXP.map(x=>[x[1],flowSum(ms,x[0])]),['<b>項目の合計</b>',has.length?sum:null],...(rest?[[rest>0?'項目に入っていない分':'項目の合計が多い分',rest]]:[]),...(bare.length?[[`内訳なし（${bare.length}か月分）`,flowSum(bare,'e')]]:[])]}};
+  if(isM){const r=body(y);box.innerHTML=`<h2 style="margin-bottom:4px">${y}年の支出の内訳（年間合計）</h2>${r.rows.map(line).join('')}${line(['<b>総支出</b>',r.total])}`;return}
+  box.innerHTML=`<h2 style="margin-bottom:4px">支出の内訳（年間合計）</h2>${l.map((v,k)=>{const r=body(v);return `<details class="trow" ${k?'':'open'}><summary>${v}年　<span class="num">${yen(r.total)}</span></summary>${r.rows.map(line).join('')}</details>`}).join('')}`;
 }
 // 支出を縦棒、収入を線で重ねる。どちらも円なので目盛りは1つ
 function flowChart(el,rows){
@@ -635,6 +671,7 @@ document.addEventListener('click',e=>{
   else if(d.range){ui.range=d.range;render()}
   else if(d.flowv){ui.flow=d.flowv;render()}
   else if('fedit' in d){ui.fedit=ui.fm;render()}
+  else if('esum' in d){const m=ui.fm,x=expSum(m);if(confirm(`${fName(m)}の総支出を ${yen(flowOf(m,'e'))}円 から、項目の合計 ${yen(x)}円 に変えますか？`)){setFlow(m,'e',x);save();render()}}
   else if('eauto' in d){const m=ui.fm;if(confirm(`${fName(m)}の総支出を ${yen(flowRaw(m,'e'))}円 から、自動の ${yen(autoE(m))}円 に変えますか？`)){setFlow(m,'e',null);save();render()}}
   else if(d.flowgo){ui.fm=d.flowgo;ui.fy=+d.flowgo.slice(0,4);ui.flow='month';go('flow')}
   else if(d.fm){ui.fm=d.fm;ui.fy=+d.fm.slice(0,4);ui.flow='month';render()}
