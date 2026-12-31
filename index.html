@@ -108,7 +108,8 @@ button.trow:hover{background:var(--sunk)}
 .tline .d{text-align:right}
 .meter{height:8px;background:var(--sunk);border-radius:4px;margin-top:7px;display:flex;gap:2px}
 .meter i{border-radius:4px;height:8px}
-.gaps{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:4px}
+.gaps{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);gap:2px 8px;margin-top:4px;max-width:420px}.gaps>span{white-space:nowrap}
+@media(max-width:359px){.gaps{font-size:11px}}
 .legend{display:flex;gap:16px;font-size:13px;color:var(--sub);margin-bottom:4px}
 .legend span{display:flex;align-items:center;gap:6px}
 
