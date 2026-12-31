@@ -60,7 +60,7 @@ h2{font-size:16px;margin-bottom:12px}
 .spbox{max-width:560px}
 .sp.total{font-size:16px;font-weight:700;padding-bottom:12px}.sp.total+.sp{border-top:1px solid var(--line)}
 .sp{display:grid;grid-template-columns:minmax(0,1fr) 96px 96px;gap:8px;padding:3px 0;align-items:baseline;text-align:right}
-.sp>:first-child{text-align:left}.sp.head{font-weight:700;padding-top:10px}.sp.in{font-size:13px}.sp.in>:first-child{padding-left:14px;color:var(--sub)}.sp.key,.sp.key>:first-child{font-weight:700;color:var(--text)}
+.sp>:first-child{text-align:left}.sp.head{font-weight:700;padding-top:10px}.sp.in{font-size:13px}.sp.in>:first-child{padding-left:14px;color:var(--sub)}.sp.in2>:first-child{padding-left:28px}.sp.key,.sp.key>:first-child{font-weight:700;color:var(--text)}
 .movers{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
 .home-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
 .seg{display:inline-flex;background:var(--sunk);border-radius:9px;padding:3px}
@@ -329,7 +329,7 @@ function splitCard(p,m,y){
   const row=(n,k,c='')=>`<div class="sp ${c}"><span>${n}</span>${[a,b].map(r=>r?D(r[k]):'<span class="sub">—</span>').join('')}</div>`, has=k=>a?.[k]||b?.[k];
   const neg=r=>r&&{...r,t:r.t==null?null:-r.t}, out=[a,b].map(neg), w=b||a, noF=w.noF, noI=w.noI;
   const note=noF.length||noI.length?`<p class="small sub" style="margin-top:10px">${noF.length?`${mList(noF)}の収支が未入力です。<button class="link" data-flowgo="${noF[0]}">収支を入れる</button>`:''}${noI.length?`${mList(noI)}の積立投資か持株の購入が未入力です。<button class="link" data-flowgo="${noI[0]}">投資額を入れる</button>`:''}</p>`:'';
-  return `${row('現金差額','cash','head')}${row('収支の差引','flow','in')}<div class="sp in"><span>積立投資へ</span>${out.map(r=>r?D(r.t):'<span class="sub">—</span>').join('')}</div>${has('endC')?row('終了した項目','endC','in'):''}${row('記録との差','rest','in')}
+  return `${row('現金差額','cash','head')}${row('生活での増減','live','in key')}${row('収支の差引','flow','in in2')}${row('記録との差','rest','in in2')}<div class="sp in"><span>積立投資へ</span>${out.map(r=>r?D(r.t):'<span class="sub">—</span>').join('')}</div>${has('endC')?row('終了した項目','endC','in'):''}
     ${row('株式差額','stock','head')}${row('積立投資','t','in')}${row('持株の購入','k','in')}${has('endS')?row('終了した項目','endS','in'):''}${row('値動き','gain','in key')}${note}`;
 }
 // 内訳の記録がない2021年4月〜の目安。現金は最初の記録から収支の差引（と積立投資）を戻し、
@@ -399,7 +399,7 @@ const gapLine=l=>`<div class="gaps small">${l.map(([n,v])=>`<span><span class="s
 function yearGap(p,y){
   if(!p||p.year!==y.year-1) return '';
   const g=recorded().includes(`${p.year}-12`)?splitGap(`${p.year-1}-12`,`${p.year}-12`):null;
-  if(g) return gapLine([['現金差額',g.cash],['株式差額',g.stock],['値動き',g.gain]]);
+  if(g) return gapLine([['現金差額',g.cash],['生活での増減',g.live],['株式差額',g.stock],['値動き',g.gain]]);
   const ms=Array.from({length:12},(_,k)=>`${p.year}-${String(k+1).padStart(2,'0')}`), no=ms.filter(m=>flowOf(m,'i')==null||flowOf(m,'e')==null);
   if(no.length===12) return ''; if(no.length) return `<p class="small sub">${p.year}年の${mList(no)}の収支が未入力です</p>`;
   const f=ms.reduce((a,m)=>a+flowOf(m,'i')-flowOf(m,'e'),0); return gapLine([['収支の差引',f],['株式など',y.total-p.total-f]]);
@@ -410,7 +410,7 @@ function renderHistory(){
     const ms=recorded(), max=Math.max(1,...ms.map(m=>total(m)));
     body=`<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>現金・預金</span><span><i class="dot" style="background:var(--s2)"></i>株式・投資</span></div>`+
     ms.map((m,k)=>{const c=total(m,'cash'),s=total(m,'stock'),p=ms[k-1],g=splitGap(p,m);return `<button class="trow" data-open="${m}"><div class="tline"><span>${mName(m)}</span><b class="num">${yen(total(m))}</b>${p?D(total(m)-total(p),'span','d small'):'<span class="d sub small">—</span>'}</div>
-      <div class="meter"><i style="width:${Math.max(0,c)/max*100}%;background:var(--s1)"></i><i style="width:${Math.max(0,s)/max*100}%;background:var(--s2)"></i></div><div class="small sub num" style="margin-top:4px">現金 ${man(c)}　株式 ${man(s)}</div>${g?gapLine([['現金差額',g.cash],['株式差額',g.stock],['値動き',g.gain]]):''}</button>`}).reverse().join('');
+      <div class="meter"><i style="width:${Math.max(0,c)/max*100}%;background:var(--s1)"></i><i style="width:${Math.max(0,s)/max*100}%;background:var(--s2)"></i></div><div class="small sub num" style="margin-top:4px">現金 ${man(c)}　株式 ${man(s)}</div>${g?gapLine([['現金差額',g.cash],['生活での増減',g.live],['株式差額',g.stock],['値動き',g.gain]]):''}</button>`}).reverse().join('');
   }else{
     const ys=yearList(),max=Math.max(1,...ys.map(y=>y.total));
     body='<p class="small sub">各年の12月31日時点。12月末を入力すると自動で追加されます。差額は、その年1年間の動きです。</p>'+ys.map((y,k)=>{const p=ys[k-1],d=p?y.total-p.total:null;return `<div class="trow"><div class="tline"><span>${y.year-1}年${y.age!=null?` <span class="sub small">${y.age}歳</span>`:''}</span><b class="num">${yen(y.total)}</b><span class="d small">${p?D(d):'—'}</span></div>
@@ -435,6 +435,7 @@ function splitGap(p,m){
   const r={noF,noI,cash:total(m,'cash')-total(p,'cash'),stock:total(m,'stock')-total(p,'stock'),endC:ended('cash'),endS:ended('stock')};
   r.flow=noF.length?null:sum(x=>flowOf(x,'i')-flowOf(x,'e'));
   r.t=noI.length?null:sum(x=>invAt(x,'t')); r.k=noI.length?null:sum(x=>invAt(x,'k'));
+  r.live=r.t==null?null:r.cash-r.endC+r.t;                    // 生活での増減（投資に回した分を除いた現金の動き）＝収支の差引＋記録との差
   r.gain=noI.length?null:r.stock-r.endS-r.t-r.k;               // 値動き
   r.rest=r.flow==null||r.t==null?null:r.cash-r.endC-r.flow+r.t; // 収支の記録と残高の食い違い
   return r;
