@@ -92,6 +92,7 @@ h2{font-size:16px;margin-bottom:12px}
 .frow:last-child{border-bottom:0;padding-bottom:0}
 .frow label{font-weight:600;overflow-wrap:anywhere}
 .frow input{width:100%;height:46px;font-size:18px;font-weight:600;text-align:right;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--sunk);font-variant-numeric:tabular-nums}
+.frow input[readonly]{background:transparent;border-color:transparent}.frow .fval{font-size:18px;text-align:right;padding-right:13px}#fl_e::placeholder{color:var(--text);opacity:1}
 .frow input:focus{background:var(--surface);border-color:var(--accent)}
 .frow input[aria-invalid="true"]{border-color:var(--down)}
 .frow .prev{font-size:13px;color:var(--sub);min-height:26px;display:flex;align-items:center}
@@ -420,12 +421,21 @@ function renderHistory(){
 }
 
 /* ===== 収支 ===== */
-const flowOf=(m,k)=>S.flow[m]?.[k]??null;
+const flowRaw=(m,k)=>S.flow[m]?.[k]??null;                      // 手で入れた額
+const flowOf=(m,k)=>flowRaw(m,k)??(k==='e'?autoE(m):null);     // 総支出は、手で入れていなければ残高から出した額
+// 生活での増減（投資に回した分を除いた1か月の現金の動き）。前月末と当月末の残高、積立投資がそろったときだけ
+function liveAt(m){
+  const p=mAdd(m,-1), ms=recorded(), t=invAt(m,'t'); if(t==null||!ms.includes(p)||!ms.includes(m)) return null;
+  const ended=S.items.filter(i=>i.group==='cash'&&active(i,p)&&!active(i,m)).reduce((a,i)=>a+(val(i,p)??0),0);
+  return total(m,'cash')-total(p,'cash')+ended+t;
+}
+// 総支出＝総収入−生活での増減。マイナスになるときは収入のつけ忘れなので出さない
+function autoE(m){const i=flowRaw(m,'i'),l=liveAt(m); return i==null||l==null||i<l?null:i-l}
 const hasFlow=m=>flowOf(m,'i')!=null||flowOf(m,'e')!=null;
 const flowMonths=()=>Object.keys(S.flow).filter(hasFlow).sort();
 // 積立額・購入額は、入れた月から次に変えるまで同じ額が続く
-const invFrom=(m,k)=>Object.keys(S.flow).filter(x=>x<=m&&flowOf(x,k)!=null).sort().pop()||null;
-const invAt=(m,k)=>{const x=invFrom(m,k);return x?flowOf(x,k):null};
+const invFrom=(m,k)=>Object.keys(S.flow).filter(x=>x<=m&&flowRaw(x,k)!=null).sort().pop()||null;
+const invAt=(m,k)=>{const x=invFrom(m,k);return x?flowRaw(x,k):null};
 // p 月末から m 月末までの増減を、現金と株式に分ける
 function splitGap(p,m){
   if(!p||p>=m||!recorded().includes(p)) return null;
@@ -434,7 +444,7 @@ function splitGap(p,m){
   const ended=g=>S.items.filter(i=>i.group===g&&active(i,p)&&!active(i,m)).reduce((a,i)=>a-(val(i,p)??0),0); // 終了して総資産から外れた分
   const r={noF,noI,cash:total(m,'cash')-total(p,'cash'),stock:total(m,'stock')-total(p,'stock'),endC:ended('cash'),endS:ended('stock')};
   r.flow=noF.length?null:sum(x=>flowOf(x,'i')-flowOf(x,'e'));
-  r.t=noI.length?null:sum(x=>invAt(x,'t')); r.k=noI.length?null:sum(x=>invAt(x,'k'));
+  r.t=ms.some(x=>invAt(x,'t')==null)?null:sum(x=>invAt(x,'t')); r.k=ms.some(x=>invAt(x,'k')==null)?null:sum(x=>invAt(x,'k'));
   r.live=r.t==null?null:r.cash-r.endC+r.t;                    // 生活での増減（投資に回した分を除いた現金の動き）＝収支の差引＋記録との差
   r.gain=noI.length?null:r.stock-r.endS-r.t-r.k;               // 値動き
   r.rest=r.flow==null||r.t==null?null:r.cash-r.endC-r.flow+r.t; // 収支の記録と残高の食い違い
@@ -451,14 +461,25 @@ const flowGap=(i,e)=>i==null||e==null?null:i-e;
 function renderFlow(){
   const max=thisMonth(), m=ui.fm=ui.fm||dueMonth(), y=ui.fy=ui.fy||+m.slice(0,4);
   const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${hasFlow(x)?'done':''}" aria-pressed="${x===m}" ${x>max&&!hasFlow(x)?'disabled':''}>${k+1}月</button>`}).join('');
-  const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowOf(m,k)==null?'':yen(flowOf(m,k))}"><div class="prev"></div><div class="diff num"></div></div>`;
+  const lock=k=>flowRaw(m,k)!=null&&ui.fedit!==m, fix=l=>l.some(lock)?'<button class="btn" data-fedit>直す</button>':'';
+  const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowRaw(m,k)==null?'':yen(flowRaw(m,k))}" ${lock(k)?'readonly':''}><div class="prev"></div><div class="diff num"></div></div>`;
   main.innerHTML=`<div class="narrow"><div class="card" id="flowTop"></div>
-  ${ui.flow==='month'?`<div class="card"><h2>${fName(m)}の収支を入力</h2><div class="months" id="flowMonths" style="margin:0 0 8px">${chips}</div>${field('i','総収入（手取り）')}${field('e','総支出')}<p class="small sub" style="margin-top:10px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
-  <div class="card"><h2 style="margin-bottom:4px">毎月の投資額</h2><p class="small sub">${fName(m)}から先に、次に変えるまで同じ額で計算します。投資がなければ0を入れてください。</p>${field('t','積立投資')}${field('k','持株の購入（奨励金を含む）')}</div>`:''}
+  ${ui.flow==='month'?`<div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の収支を入力</h2>${fix(['i','e'])}</div><div class="months" id="flowMonths" style="margin:12px 0 8px">${chips}</div>${field('i','総収入（手取り）')}<div class="frow" id="flive"><span style="font-weight:600">生活での増減</span><b></b></div>${field('e','総支出')}<div id="fauto" class="small sub" style="margin-top:10px"></div><p class="small sub" style="margin-top:6px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
+  <div class="card"><div class="row"><h2 style="margin:0">毎月の投資額</h2>${fix(['t','k'])}</div><p class="small sub">${fName(m)}から先に、次に変えるまで同じ額で計算します。投資がなければ0を入れてください。</p>${field('t','積立投資')}${field('k','持株の購入（奨励金を含む）')}</div>`:''}
   <div class="card" id="flowList"></div></div>`;
   paintFlow();
 }
+// 生活での増減と、総支出の自動計算のようす
+function paintAuto(){
+  const box=$('#fauto'); if(!box) return; const m=ui.fm, l=liveAt(m), i=flowRaw(m,'i'), e=flowRaw(m,'e'), a=autoE(m), ms=recorded(), p=mAdd(m,-1);
+  $('#flive b').outerHTML=D(l,'b','fval');
+  $('#fl_e').placeholder=e==null&&a!=null?yen(a):'';
+  const why=!ms.includes(m)?`${mName(m)}の残高を入れると、総支出が自動で出ます。`:!ms.includes(p)?`${mName(p)}の残高がないため、総支出は自動で出せません。手で入れてください。`:l==null?'下の積立投資を入れると、総支出が自動で出ます。':i==null?'総収入を入れると、総支出が自動で出ます。':a==null?'現金の増え方が総収入より大きくなっています。総収入のつけ忘れがないか確認してください。':'';
+  const miss=a!=null&&missing(m).length?`残高が未入力の項目が${missing(m).length}件あり、前回の額で計算しています。`:'';
+  box.innerHTML=e==null?(why||`総支出は自動です（総収入 − 生活での増減）。${miss}`):a==null||a===e?'':`残高から計算すると ${yen(a)}円です。${miss}<button class="link" data-eauto>自動の額にする</button>`;
+}
 function paintInv(){
+  paintAuto();
   for(const k of ['t','k']){
     const r=main.querySelector(`.frow[data-flow="${k}"]`); if(!r) return;
     const x=invFrom(ui.fm,k); r.querySelector('.prev').textContent=!x?'未入力':x===ui.fm?'この月から反映':`空欄なら${fName(x)}からの ${yen(flowOf(x,k))} のまま`;
@@ -593,12 +614,15 @@ const itemOf=el=>S.items.find(i=>i.id===el.closest('[data-item]').dataset.item);
 document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.disabled||locked) return; const d=b.dataset;
   if(b.id==='locknow'){lockNow();return}
+  if(d.tab||d.fm||d.fy||d.flowgo||d.flowv) ui.fedit=null; // 月を移ったら、入力済みの収支はまた変えられないようにする
   if(d.tab){if(d.tab==='home')ui.home=null;if(d.tab==='input'){ui.month=null;ui.pickYear=null}if(d.tab==='flow'){ui.fm=null;ui.fy=null}go(d.tab)}
   else if(d.go){ui.month=d.go;ui.pickYear=+d.go.slice(0,4);go('input')}
   else if(d.home){ui.home=d.home;render()}
   else if(d.open){ui.home=d.open;go('home')}
   else if(d.range){ui.range=d.range;render()}
   else if(d.flowv){ui.flow=d.flowv;render()}
+  else if('fedit' in d){ui.fedit=ui.fm;render()}
+  else if('eauto' in d){const m=ui.fm;if(confirm(`${fName(m)}の総支出を ${yen(flowRaw(m,'e'))}円 から、自動の ${yen(autoE(m))}円 に変えますか？`)){setFlow(m,'e',null);save();render()}}
   else if(d.flowgo){ui.fm=d.flowgo;ui.fy=+d.flowgo.slice(0,4);ui.flow='month';go('flow')}
   else if(d.fm){ui.fm=d.fm;ui.fy=+d.fm.slice(0,4);ui.flow='month';render()}
   else if(d.fy){ui.fy=+d.fy;const x=`${d.fy}-${ui.fm.slice(5)}`;ui.fm=x>thisMonth()?thisMonth():x;render()}
@@ -619,12 +643,12 @@ document.addEventListener('click',e=>{
 });
 main.addEventListener('input',e=>{
   const r=e.target.closest('.frow'); if(!r) return; const v=parse(e.target.value);
-  if(r.dataset.flow){const bad=v===undefined||v<0;if(bad)e.target.setAttribute('aria-invalid','true');else{e.target.removeAttribute('aria-invalid');setFlow(ui.fm,r.dataset.flow,v);save()}r.querySelector('.diff').innerHTML=bad?'<span class="down">数字で入力してください</span>':'';paintFlow();return}
+  if(r.dataset.flow){if(e.target.readOnly)return;const bad=v===undefined||v<0;if(bad)e.target.setAttribute('aria-invalid','true');else{e.target.removeAttribute('aria-invalid');setFlow(ui.fm,r.dataset.flow,v);save()}r.querySelector('.diff').innerHTML=bad?'<span class="down">数字で入力してください</span>':'';paintFlow();return}
   if(v===undefined) e.target.setAttribute('aria-invalid','true'); else{e.target.removeAttribute('aria-invalid');setVal(r.dataset.id,ui.month,v);save()}
   paintRow(r.dataset.id);paintSum();
 });
 main.addEventListener('focusin',e=>{if(e.target.matches('.frow input'))e.target.select()});
-main.addEventListener('focusout',e=>{if(e.target.matches('.frow input')&&e.target.getAttribute('aria-invalid')!=='true'){const r=e.target.closest('.frow'),v=r.dataset.flow?flowOf(ui.fm,r.dataset.flow):raw(r.dataset.id,ui.month);e.target.value=v==null?'':yen(v)}});
+main.addEventListener('focusout',e=>{if(e.target.matches('.frow input')&&e.target.getAttribute('aria-invalid')!=='true'){const r=e.target.closest('.frow'),v=r.dataset.flow?flowRaw(ui.fm,r.dataset.flow):raw(r.dataset.id,ui.month);e.target.value=v==null?'':yen(v)}});
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.matches('.frow input')){e.preventDefault();const f=[...main.querySelectorAll('.frow input')];(f[f.indexOf(e.target)+1]||{focus(){e.target.blur()}}).focus()}});
 main.addEventListener('change',e=>{
   const t=e.target,f=t.dataset.f;
