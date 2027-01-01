@@ -132,6 +132,13 @@ summary{cursor:pointer;font-weight:700;font-size:16px}
 /* 収支 */
 .ft{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);text-align:right;align-items:baseline;font-size:14px}
 .ft>:first-child{text-align:left}.ft:last-child{border-bottom:0}.ft.sum{font-weight:700}
+button.ft{width:100%}button.ft:hover{background:var(--sunk)}
+[data-xg]{color:inherit}[data-xg] .car{color:var(--accent);display:inline-block;margin-left:6px;font-weight:700}[data-xg][aria-expanded="true"] .car{transform:rotate(90deg)}
+.xg{padding:12px 0 14px;border-bottom:1px solid var(--line)}
+.pbox{width:100%;min-height:150px;font:inherit;font-size:16px;color:inherit;background:var(--sunk);border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:10px 0}
+.card+#pres .card,#pres{scroll-margin-top:70px}
+.psel{height:44px;width:100%;font-size:16px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:0 10px;margin-top:4px}
+.pt{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;font-size:13px;text-align:right;padding:4px 0}.pt>:first-child{text-align:left}
 .fbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.fbar b{display:block;font-size:clamp(14px,4.2vw,20px)}
 .ftiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 4px}
 .ftiles b{display:block;font-size:clamp(15px,4.4vw,22px);line-height:1.4}
@@ -216,12 +223,12 @@ function clean(d){
   s.years.sort((a,b)=>a.year-b.year);
   // 月ごとの総収入(i)と総支出(e)、毎月の積立投資(t)と持株の購入(k)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
   s.flow=null;
-  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','i0','e','t','k',...INC.map(x=>x[0]),...EXP.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&(d.flow[m][k]>=0||k==='i'||ADJ.includes(k))) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
+  if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','i0','e','es','t','k',...INC.map(x=>x[0]),...EXP.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&(d.flow[m][k]>=0||k==='i'||ADJ.includes(k))) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
   return s;
 }
-// 2025年1月からの収入の内訳。合計を総収入 i としても保存する
-const INC_FROM='2025-01', INC=[['s','給与（手取り）',()=>true],['b','ボーナス（手取り）',n=>n%6===0],['o','その他',()=>true],['c','児童手当',n=>n%2===0],['a','調整',()=>true]];
-// 支出の内訳（同じく2025年1月から）。総支出 e とは別に持ち、総支出を書き換えない
+// 2021年1月からの収入の内訳。合計を総収入 i としても保存する
+const INC_FROM='2021-01', INC=[['s','給与（手取り）',()=>true],['b','ボーナス（手取り）',n=>n%6===0],['o','その他',()=>true],['c','児童手当',n=>n%2===0],['a','調整',()=>true]];
+// 支出の内訳（同じく2021年1月から）。総支出 e とは別に持ち、総支出を書き換えない
 const EXP=['食品','軽飲食','外食','娯楽','家賃・インフラ','サブスク','日用品','医療・美容','交通・車両','養育','高額','無駄','調整'].map((n,k)=>['x'+(k+1),n]);
 const ADJ=['a','x13']; // 調整だけはマイナスも入れられる
 const keepFlow=n=>{if(!n.flow)n.flow=S?.flow||{};return n};
@@ -277,7 +284,7 @@ function parse(t){
   if(s==='') return null; return /^-?\d{1,13}$/.test(s)?+s:undefined;
 }
 
-const ui={tab:'home',home:null,range:'year',month:null,pickYear:null,hist:'month',flow:'month',fy:null,fm:null,fh:null,hy:null};
+const ui={tab:'home',home:null,range:'year',month:null,pickYear:null,hist:'month',flow:'month',fy:null,fm:null,fh:null,hy:null,fx:null,paste:null};
 
 function lineChart(el,pts,zero,name='総資産',col='var(--s1)',H=230){
   if(!el) return; if(pts.length<2){el.innerHTML='<p class="sub small">2回分の入力がたまるとグラフが出ます。</p>';return}
@@ -435,7 +442,8 @@ function renderHistory(){
 
 /* ===== 収支 ===== */
 const flowRaw=(m,k)=>S.flow[m]?.[k]??null;                      // 手で入れた額
-const flowOf=(m,k)=>flowRaw(m,k)??(k==='e'?autoE(m)??expSum(m):null); // 総支出は、手で入れた額 → 残高から出した額 → 項目の合計 の順
+const flowOf=(m,k)=>k==='e'&&bySum(m)?expSum(m):flowRaw(m,k)??(k==='e'?autoE(m)??expSum(m):null); // 総支出は、項目の合計にすると選んだ月（es）はその合計。ほかは、手で入れた額 → 残高から出した額 → 項目の合計 の順
+const bySum=m=>flowRaw(m,'es')===1&&expSum(m)!=null;
 const expSum=m=>{const l=EXP.map(x=>flowRaw(m,x[0])).filter(v=>v!=null);return l.length?l.reduce((a,b)=>a+b,0):null};
 // 生活での増減（投資に回した分を除いた1か月の現金の動き）。前月末と当月末の残高、積立投資がそろったときだけ
 function liveAt(m){
@@ -468,6 +476,7 @@ const mList=l=>{const n=l.map(x=>`${+x.slice(5)}月`);return n.length>3?`${n[0]}
 const fName=m=>`${+m.slice(0,4)}年${+m.slice(5)}月`;
 function setFlow(m,k,v){
   const inc=INC.some(x=>x[0]===k), had=hasParts(m);
+  if(k==='e'&&v!=null) setFlow(m,'es',null); // 総支出を手で入れたら、そちらを使う
   if(inc&&!had&&v!=null&&flowRaw(m,'i')!=null) setFlow(m,'i0',flowRaw(m,'i')); // 内訳を入れる前の総収入を控えておく
   if(v==null){if(S.flow[m]){delete S.flow[m][k];if(!Object.keys(S.flow[m]).length)delete S.flow[m]}}
   else (S.flow[m]=S.flow[m]||{})[k]=v;
@@ -480,13 +489,14 @@ const flowSum=(ms,k)=>{const l=ms.map(m=>flowOf(m,k)).filter(v=>v!=null);return 
 const flowGap=(i,e)=>i==null||e==null?null:i-e;
 // 入力（現金収支）
 function renderFlowInput(){
+  if(ui.paste){renderPaste();return}
   const max=thisMonth(), m=ui.fm=ui.fm||dueMonth(), y=ui.fy=ui.fy||+m.slice(0,4);
   const chips=Array.from({length:12},(_,k)=>{const x=`${y}-${String(k+1).padStart(2,'0')}`;return `<button data-fm="${x}" class="${hasFlow(x)?'done':''}" aria-pressed="${x===m}" ${x>max&&!hasFlow(x)?'disabled':''}>${k+1}月</button>`}).join('');
   const inc=incFields(m), bare=inc.length>0&&flowRaw(m,'i')!=null&&!hasParts(m); // bare＝合計だけ入っていて内訳がない月
   const lock=k=>ui.fedit!==m&&(flowRaw(m,k)!=null||bare&&inc.some(x=>x[0]===k)), fix=l=>l.some(lock)?'<button class="btn" data-fedit>直す</button>':'';
   const field=(k,n)=>`<div class="frow" data-flow="${k}"><label for="fl_${k}">${n}</label><input id="fl_${k}" inputmode="numeric" autocomplete="off" enterkeyhint="${k==='k'?'done':'next'}" value="${flowRaw(m,k)==null?'':yen(flowRaw(m,k))}" ${lock(k)?'readonly':''}><div class="prev">${ADJ.includes(k)&&!lock(k)?'<button class="link" data-neg>＋／−を切り替える</button>':''}</div><div class="diff num"></div></div>`;
   const last=Math.max(+max.slice(0,4),...flowMonths().map(x=>+x.slice(0,4)));
-  main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><button class="btn icon" data-fy="${y-1}" aria-label="前の年">‹</button><b style="font-size:17px">${y}年</b><button class="btn icon" data-fy="${y+1}" ${y>=last?'disabled':''} aria-label="次の年">›</button></div><div class="months" id="flowMonths">${chips}</div></div>
+  main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><button class="btn icon" data-fy="${y-1}" aria-label="前の年">‹</button><b style="font-size:17px">${y}年</b><button class="btn icon" data-fy="${y+1}" ${y>=last?'disabled':''} aria-label="次の年">›</button></div><div class="months" id="flowMonths">${chips}</div><div class="btns"><button class="btn" data-popen>表を貼り付けてまとめて入れる</button></div></div>
   <h2 style="margin:20px 4px 12px;font-size:20px">${fName(m)}の現金収支</h2>
   <div class="card"><div class="row"><h2 style="margin:0">収入</h2>${fix(inc.length?inc.map(x=>x[0]):['i'])}</div>${inc.length?inc.map(x=>field(x[0],x[1])).join('')+'<div class="frow"><span style="font-weight:600">総収入（合計）</span><b class="num fval" id="finc"></b></div><p class="small sub" id="fincnote"></p>':field('i','総収入（手取り）')}</div>
   <div class="card"><div class="row"><h2 style="margin:0">総支出</h2>${fix(['e'])}</div><div class="frow" id="flive"><span style="font-weight:600">生活での増減</span><b></b></div>${field('e','総支出')}<div id="fauto" class="small sub" style="margin-top:10px"></div><p class="small sub" style="margin-top:6px">積立投資と持株の購入は、収入にも支出にも入れません。</p></div>
@@ -504,16 +514,17 @@ function paintAuto(){
     const i0=flowRaw(m,'i0'), was=i0==null||!hasParts(m)?'':i0===i?'元の総収入と一致しています。':`元の総収入は ${yen(i0)}円でした（${i<i0?`あと ${yen(i0-i)}円`:`${yen(i-i0)}円多い`}）。`;
     $('#fincnote').textContent=i==null?'':was+(!hasParts(m)?`今は合計だけが入っています。「直す」を押して内訳を入れると、総収入は内訳の合計に置き換わります。元の額は控えとして残ります。`:blank.length?`空欄：${blank.join('、')}（なければ空欄のままで大丈夫です）`:'');
   }
-  const xs=expSum(m), tot=e??a;
+  const xs=expSum(m), es=bySum(m), tot=es?xs:e??a;
   if($('#fexp')){
     $('#fexp').textContent=xs==null?'—':yen(xs);
-    $('#fexpnote').innerHTML=xs==null?'':tot==null?'総支出がまだ出ないので、今は項目の合計を総支出として使っています。':xs===tot?`総支出 ${yen(tot)}円と一致しています。`:`総支出 ${yen(tot)}円に対して、${xs<tot?`項目に入っていない分が ${yen(tot-xs)}円あります`:`項目の合計が ${yen(xs-tot)}円多いです`}。<button class="link" data-esum>総支出を項目の合計にする</button>`;
+    $('#fexpnote').innerHTML=xs==null?'':es?'この合計を総支出として使っています。項目を直すと、総支出も変わります。':tot==null?'総支出がまだ出ないので、今は項目の合計を総支出として使っています。':xs===tot?`総支出 ${yen(tot)}円と一致しています。<button class="link" data-esum>総支出を項目の合計にする</button>`:`総支出 ${yen(tot)}円に対して、${xs<tot?`項目に入っていない分が ${yen(tot-xs)}円あります`:`項目の合計が ${yen(xs-tot)}円多いです`}。<button class="link" data-esum>総支出を項目の合計にする</button>`;
   }
   $('#flive b').outerHTML=D(l,'b','fval');
-  $('#fl_e').placeholder=e==null&&(a??xs)!=null?yen(a??xs):'';
+  $('#fl_e').placeholder=e==null&&(a??xs)!=null?yen(es?xs:a??xs):'';
   const why=!ms.includes(m)?`${mName(m)}の残高を入れると、総支出が自動で出ます。`:!ms.includes(p)?`${mName(p)}の残高がないため、総支出は自動で出せません。手で入れてください。`:l==null?'下の積立投資を入れると、総支出が自動で出ます。':i==null?'総収入を入れると、総支出が自動で出ます。':a==null?'現金の増え方が総収入より大きくなっています。総収入のつけ忘れがないか確認してください。':'';
   const miss=a!=null&&missing(m).length?`残高が未入力の項目が${missing(m).length}件あり、前回の額で計算しています。`:'';
-  box.innerHTML=e==null?(why?(xs!=null?'今は項目の合計です。':'')+why:`総支出は自動です（総収入 − 生活での増減）。${miss}`):a==null||a===e?'':`残高から計算すると ${yen(a)}円です。${miss}<button class="link" data-eauto>自動の額にする</button>`;
+  const auto='<button class="link" data-eauto>自動の額にする</button>';
+  box.innerHTML=es?`総支出は項目の合計です。${a!=null&&a!==xs?`残高から計算すると ${yen(a)}円です。${miss}${auto}`:''}`:e==null?(why?(xs!=null?'今は項目の合計です。':'')+why:`総支出は自動です（総収入 − 生活での増減）。${miss}`):a==null||a===e?'':`残高から計算すると ${yen(a)}円です。${miss}<button class="link" data-eauto>自動の額にする</button>`;
 }
 function paintInv(){
   paintAuto();
@@ -536,11 +547,12 @@ function renderFlowHome(){
   const all=flowMonths(), due=dueMonth();
   if(!all.length){main.innerHTML=`<div class="card narrow"><h2>まだ入力がありません</h2><div class="btns"><button class="btn main" data-flowgo="${due}">収支を入力する</button></div></div>`;return}
   const m=all.includes(ui.fh)?ui.fh:all.at(-1), at=all.indexOf(m), y=m.slice(0,4), ms=all.filter(x=>x.slice(0,4)===y&&x<=m), I=flowOf(m,'i'), E=flowOf(m,'e'), IY=flowSum(ms,'i'), EY=flowSum(ms,'e');
-  const line=(n,a,b,c='')=>`<div class="ft ${c}"><span>${n}</span><span class="num">${yen(a)}</span><span class="num">${yen(b)}</span></div>`, head=`<div class="ft sub small"><span></span><span>${+m.slice(5)}月</span><span>年初から</span></div>`;
+  const cells=(n,a,b)=>`<span>${n}</span><span class="num">${yen(a)}</span><span class="num">${yen(b)}</span>`, line=(n,a,b,c='')=>`<div class="ft ${c}">${cells(n,a,b)}</div>`,
+    xline=(x,a,b)=>`<button class="ft" data-xg="${x[0]}|${y}" aria-expanded="false">${cells(x[1]+CAR,a,b)}</button>`, head=`<div class="ft sub small"><span></span><span>${+m.slice(5)}月</span><span>年初から</span></div>`;
   // 合計と項目の差を、項目がない月と項目に入っていない分に分ける
   const part=(title,items,k,sumOf)=>{
     const has=ms.filter(x=>sumOf(x)!=null), bare=ms.filter(x=>sumOf(x)==null&&flowOf(x,k)!=null), rest=x=>sumOf(x)==null||flowOf(x,k)==null?0:flowOf(x,k)-sumOf(x), ry=has.reduce((a,x)=>a+rest(x),0), b0=bare.includes(m)?flowOf(m,k):null;
-    return `<div class="card"><h2 style="margin-bottom:4px">${title}</h2>${head}${has.length?items.map(x=>line(x[1].replace('（手取り）',''),flowRaw(m,x[0]),flowSum(ms,x[0]))).join('')+(rest(m)||ry?line('項目に入っていない分',rest(m)||null,ry):''):''}${bare.length?line('内訳なし',b0,flowSum(bare,k)):''}${line(k==='i'?'総収入':'総支出',flowOf(m,k),flowSum(ms,k),'sum')}</div>`};
+    return `<div class="card"><h2 style="margin-bottom:4px">${title}</h2>${k==='e'&&has.length?XNOTE:''}${head}${has.length?items.map(x=>k==='e'?xline(x,flowRaw(m,x[0]),flowSum(ms,x[0])):line(x[1].replace('（手取り）',''),flowRaw(m,x[0]),flowSum(ms,x[0]))).join('')+(rest(m)||ry?line('項目に入っていない分',rest(m)||null,ry):''):''}${bare.length?line('内訳なし',b0,flowSum(bare,k)):''}${line(k==='i'?'総収入':'総支出',flowOf(m,k),flowSum(ms,k),'sum')}</div>`};
   const rows=Array.from({length:12},(_,k)=>flowRow(mAdd(m,k-11)));
   main.innerHTML=`<div class="narrow">${!all.includes(due)&&m===all.at(-1)&&due>m?`<div class="notice row"><span>${fName(due)}の収支がまだ入力されていません</span><button class="btn main" data-flowgo="${due}">入力する</button></div>`:''}
   <div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の現金収支</h2><div style="display:flex;gap:6px"><button class="btn icon" data-fh="${all[at-1]||''}" ${at>0?'':'disabled'} aria-label="前の月">‹</button><button class="btn icon" data-fh="${all[at+1]||''}" ${all[at+1]?'':'disabled'} aria-label="次の月">›</button></div></div>
@@ -550,6 +562,31 @@ function renderFlowHome(){
   ${part('収入の内訳',INC,'i',x=>hasParts(x)?flowRaw(x,'i'):null)}${part('支出の内訳',EXP,'e',expSum)}
   <div class="card"><h2 style="margin:0">直近12か月</h2>${flowLegend}<div class="chart" id="fchart"></div></div></div>`;
   flowChart($('#fchart'),rows);
+  if(ui.fx){ui.fx=ui.fx.split('|')[0]+'|'+y;paintItem()} // 月を移っても、開いている項目はその年のグラフにする
+}
+// 支出の項目を押したら、その年の月ごとの棒グラフをすぐ下に開く
+const CAR='<span class="car" aria-hidden="true">›</span>', XNOTE='<p class="small sub">項目を押すと、その年の月ごとのグラフが出ます。</p>';
+function paintItem(){
+  main.querySelectorAll('.xg').forEach(x=>x.remove()); main.querySelectorAll('[data-xg]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.xg===ui.fx));
+  const b=ui.fx&&main.querySelector(`[data-xg="${ui.fx}"]`); if(!b) return;
+  const [k,y]=ui.fx.split('|'), name=EXP.find(x=>x[0]===k)[1], rows=Array.from({length:12},(_,n)=>{const m=`${y}-${String(n+1).padStart(2,'0')}`;return {label:fName(m),v:flowRaw(m,k)}}), l=rows.filter(r=>r.v!=null), sum=l.reduce((a,r)=>a+r.v,0);
+  const box=document.createElement('div'); box.className='xg'; b.after(box);
+  box.innerHTML=`<b>${y}年の${name}</b>`+(l.length?`<p class="small sub">合計 <span class="num">${yen(sum)}円</span>　月平均 <span class="num">${yen(Math.round(sum/l.length))}円</span>（入力した${l.length}か月）</p><div class="chart"></div>`:'<p class="small sub">この年の入力はまだありません。</p>');
+  if(l.length) barChart(box.querySelector('.chart'),rows,`${y}年の${name}`);
+}
+function barChart(el,rows,name){
+  const vals=rows.map(r=>r.v??0), W=Math.max(240,el.clientWidth),H=190,L=54,R=4,T=14,B=26,slot=(W-L-R)/rows.length,bw=Math.min(28,slot*.62);
+  const mx=Math.max(0,...vals),mn=Math.min(0,...vals),rough=Math.max(mx-mn,400)/4,p10=10**Math.floor(Math.log10(rough)),step=[1,2,5,10].map(k=>k*p10).find(k=>k>=rough),lo=Math.floor(mn/step)*step,hi=Math.ceil(mx/step)*step||(lo?0:step);
+  const X=k=>L+slot*(k+.5),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B),f=v=>v.toFixed(1),base=Y(0),lab=v=>step%10000===0?man(v):yen(v);
+  let g='';for(let v=lo;v<=hi+step/2;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${f(Y(v))}" y2="${f(Y(v))}" stroke="var(--line)"/><text x="${L-8}" y="${f(Y(v)+4)}" text-anchor="end">${lab(v)}</text>`;
+  const bars=rows.map((r,k)=>{if(!r.v)return '';const x=X(k)-bw/2,t=Y(r.v),h=Math.abs(base-t),q=Math.min(4,h),d=r.v>0?1:-1;return `<path d="M${f(x)} ${f(base)}V${f(t+q*d)}Q${f(x)} ${f(t)} ${f(x+q)} ${f(t)}H${f(x+bw-q)}Q${f(x+bw)} ${f(t)} ${f(x+bw)} ${f(t+q*d)}V${f(base)}Z" fill="var(--s2)"/>`}).join('');
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}<rect class="hl" y="${T}" width="${f(slot)}" height="${H-T-B}" fill="var(--text)" opacity=".07" visibility="hidden"/>${bars}${rows.map((r,k)=>`<text x="${f(X(k))}" y="${H-7}" text-anchor="middle">${k+1}</text>`).join('')}</svg><div class="tip" hidden></div>`;
+  el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label',`${name}の月ごとの棒グラフ。`+rows.filter(r=>r.v!=null).map(r=>`${r.label} ${yen(r.v)}円`).join('、'));
+  const tip=el.querySelector('.tip'),hl=el.querySelector('.hl');let cur=rows.length-1;
+  const show=k=>{cur=k;hl.setAttribute('x',L+slot*k);hl.setAttribute('visibility','visible');tip.hidden=false;tip.textContent=`${rows[k].label}　${rows[k].v==null?'未入力':yen(rows[k].v)+'円'}`;tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,X(k)-tip.offsetWidth/2))+'px'};
+  const at=ev=>show(Math.max(0,Math.min(rows.length-1,Math.floor((ev.clientX-el.getBoundingClientRect().left-L)/slot))));
+  el.onpointermove=at;el.onpointerdown=at;el.onpointerleave=el.onblur=()=>{tip.hidden=true;hl.setAttribute('visibility','hidden')};
+  el.onkeydown=ev=>{const s=ev.key==='ArrowLeft'?-1:ev.key==='ArrowRight'?1:0;if(s){show(Math.max(0,Math.min(rows.length-1,cur+s)));ev.preventDefault()}};
 }
 // 推移（現金収支）
 function renderFlowHist(){
@@ -568,6 +605,7 @@ function renderFlowHist(){
     ${flowLegend}<div class="chart" id="fchart"></div>`;
   flowChart($('#fchart'),rows);
   paintInc(isM,y,ys); paintExp(isM,y,ys);
+  if(ui.fx){if(isM)ui.fx=ui.fx.split('|')[0]+'|'+y;paintItem()}
   const shown=rows.filter(r=>r.i!=null||r.e!=null).reverse();
   $('#flowList').innerHTML=`<h2 style="margin-bottom:4px">${isM?`${y}年の月ごと`:'年ごと'}</h2>`+(shown.length?`<div class="flist sub small"><span></span><span>総収入</span><span>総支出</span><span>差引</span></div>`+shown.map(r=>{const c=`<span>${isM?r.tick+'月':r.label}</span><span class="num">${yen(r.i)}</span><span class="num">${yen(r.e)}</span>${D(flowGap(r.i,r.e))}`;return isM?`<button class="flist" data-fopen="${r.m}" aria-label="${r.label}のまとめを開く">${c}</button>`:`<div class="flist">${c}</div>`}).join(''):'<p class="sub">まだ入力がありません。</p>');
 }
@@ -587,11 +625,11 @@ function paintInc(isM,y,ys){
 function paintExp(isM,y,ys){
   const box=$('#flowExp'), y0=+INC_FROM.slice(0,4), l=(isM?[y]:[...ys].reverse()).filter(v=>v>=y0);
   box.hidden=!l.length; if(!l.length) return;
-  const line=([n,v])=>`<div class="trow"><div class="row"><span>${n}</span><b class="num">${yen(v)}</b></div></div>`;
+  const line=([n,v,x])=>{const c=`<div class="row"><span>${n}${x?CAR:''}</span><b class="num">${yen(v)}</b></div>`;return x?`<button class="trow" data-xg="${x}" aria-expanded="false">${c}</button>`:`<div class="trow">${c}</div>`};
   const body=v=>{const ms=flowMonths().filter(m=>+m.slice(0,4)===v), has=ms.filter(m=>expSum(m)!=null), bare=ms.filter(m=>expSum(m)==null&&flowOf(m,'e')!=null), sum=has.reduce((a,m)=>a+expSum(m),0), rest=has.reduce((a,m)=>a+flowOf(m,'e')-expSum(m),0);
-    return {total:flowSum(ms,'e'),rows:[...EXP.map(x=>[x[1],flowSum(ms,x[0])]),['<b>項目の合計</b>',has.length?sum:null],...(rest?[[rest>0?'項目に入っていない分':'項目の合計が多い分',rest]]:[]),...(bare.length?[[`内訳なし（${bare.length}か月分）`,flowSum(bare,'e')]]:[])]}};
-  if(isM){const r=body(y);box.innerHTML=`<h2 style="margin-bottom:4px">${y}年の支出の内訳（年間合計）</h2>${r.rows.map(line).join('')}${line(['<b>総支出</b>',r.total])}`;return}
-  box.innerHTML=`<h2 style="margin-bottom:4px">支出の内訳（年間合計）</h2>${l.map((v,k)=>{const r=body(v);return `<details class="trow" ${k?'':'open'}><summary>${v}年　<span class="num">${yen(r.total)}</span></summary>${r.rows.map(line).join('')}</details>`}).join('')}`;
+    return {total:flowSum(ms,'e'),rows:[...EXP.map(x=>[x[1],flowSum(ms,x[0]),`${x[0]}|${v}`]),['<b>項目の合計</b>',has.length?sum:null],...(rest?[[rest>0?'項目に入っていない分':'項目の合計が多い分',rest]]:[]),...(bare.length?[[`内訳なし（${bare.length}か月分）`,flowSum(bare,'e')]]:[])]}};
+  if(isM){const r=body(y);box.innerHTML=`<h2 style="margin-bottom:4px">${y}年の支出の内訳（年間合計）</h2>${XNOTE}${r.rows.map(line).join('')}${line(['<b>総支出</b>',r.total])}`;return}
+  box.innerHTML=`<h2 style="margin-bottom:4px">支出の内訳（年間合計）</h2>${XNOTE}${l.map((v,k)=>{const r=body(v);return `<details class="trow" ${k?'':'open'}><summary>${v}年　<span class="num">${yen(r.total)}</span></summary>${r.rows.map(line).join('')}</details>`}).join('')}`;
 }
 // 支出を縦棒、収入を線で重ねる。どちらも円なので目盛りは1つ
 function flowChart(el,rows){
@@ -616,6 +654,85 @@ function flowChart(el,rows){
   const at=ev=>show(Math.max(0,Math.min(rows.length-1,Math.floor((ev.clientX-el.getBoundingClientRect().left-L)/slot))));
   el.onpointermove=at;el.onpointerdown=at;el.onpointerleave=hide;el.onblur=hide;
   el.onkeydown=ev=>{if(ev.key==='ArrowLeft'){show(Math.max(0,cur-1));ev.preventDefault()}if(ev.key==='ArrowRight'){show(Math.min(rows.length-1,cur+1));ev.preventDefault()}};
+}
+
+/* ===== 収入・支出の表をまとめて貼り付け ===== */
+// 「食品」のような項目名の行、「月 2025年 2026年」の見出し、「1月 金額 金額」の行を読む。読めない行は入れずに知らせる
+const PBLANK=/^[-−–—ー―]*$/;
+const PKEYS=[...INC.map(x=>[x[0],x[1].replace('（手取り）','')+(['o','a'].includes(x[0])?'（収入）':''),'i']),...EXP.map(x=>[x[0],x[1]+(x[0]==='x13'?'（支出）':''),'e'])], pName=k=>PKEYS.find(x=>x[0]===k)[1];
+// 項目名の行を読む。「調整」は収入・支出の両方に、「その他」は収入だけにあるので、どちらの表か分からなければ入れない
+function titleOf(t,sec){
+  let n=t.normalize('NFKC'), to=/\(収入\)|^[\W_]*収入/.test(n)?'i':/\(支出\)|^[\W_]*支出/.test(n)?'e':'';
+  n=n.replace(/\(.*?\)/g,'').replace(/[\s#*_【】「」\[\]<>■●◆・:\/]/g,'');
+  if(/^(収入|支出)(の?(内訳|部|項目|表))?$/.test(n)) return {sec:to};
+  n=n.replace(/^(収入|支出)の?/,''); const s=to||sec, hit=PKEYS.filter(x=>x[1].replace(/（.*?）|・/g,'')===n), ok=hit.filter(x=>!s||x[2]===s||!to&&!['調整','その他'].includes(n));
+  if(!hit.length) return null; if(ok.length!==1||n==='その他'&&s!=='i') return {ask:n};
+  return {k:ok[0][0],sec:ok[0][2]};
+}
+function parseTable(text,first){
+  const out=new Map(), errs=[], num=/^[-−]?[¥\\]?[\d,]+円?$/, mon=/^(?:(20\d\d)(?:年|[-\/.])\s*)?(\d{1,2})月?$/, isMon=t=>{const r=t.match(mon);return r&&(r[1]||/月$/.test(t))?r:null}, yr=t=>{const r=t.match(/^(20\d\d)年?$/);return r?+r[1]:null};
+  // 携帯では表のマスが1行ずつに分かれて貼られることがあるので、つなぎ直す
+  const lines=[]; let open='';
+  for(const raw0 of text.normalize('NFKC').split(/\r?\n/)){
+    const t=raw0.trim(); if(!t) continue;
+    if(open==='m'&&(num.test(t)||PBLANK.test(t))||open==='y'&&yr(t)){lines[lines.length-1]+='\t'+t;continue}
+    lines.push(raw0); open=isMon(t)?'m':/^(年?月)$/.test(t)?'y':'';
+  }
+  let cur=first||null, unknown='', years=null, sec=first?PKEYS.find(x=>x[0]===first)[2]:'';
+  const title=r=>{cur=r.k||null;if(r.sec)sec=r.sec;unknown=r.ask?`「${r.ask}」は収入か支出か分からないか、その中にない項目なので入れません`:''};
+  const put=(m,v,l)=>{
+    if(m<INC_FROM){errs.push(`${l}：${fName(m)}は対象外です（${fName(INC_FROM)}から）`);return} if(m>thisMonth()){errs.push(`${l}：${fName(m)}はまだ先の月です`);return}
+    if(v===0&&INC.some(x=>x[0]===cur&&!x[2](+m.slice(5)))) return; // ボーナスなどの、ない月の0は入れない
+    const k=cur+'|'+m; if(out.has(k)&&out.get(k)!==v){errs.push(`${l}：${pName(cur)}の${fName(m)}が2回出てきて、額が違います`);return} out.set(k,v)};
+  for(const line of lines){
+    const t=line.trim(); if(/^\|?[\s:|-]+\|?$/.test(t)&&t.includes('-')&&!/\d/.test(t)) continue; if(/^```/.test(t)) continue;
+    let c=/[\t|]/.test(line)?line.replace(/^ *\||\| *$/g,'').split(/[\t|]/):t.split(/\s+/); c=c.map(x=>x.replace(/\*/g,'').trim());
+    const r=isMon(c[0]), ys=c.map(yr), q=t.slice(0,24);
+    if(!r&&ys.some(y=>y)){ // 見出し
+      if(ys[0]) ys.unshift(null); else{const k=titleOf(c[0],sec);if(k)title(k)} years=ys.slice(1); continue}
+    if(r){
+      const v=c.slice(1), mm=+r[2]; if(mm<1||mm>12){errs.push(`${q}：月が読めません`);continue}
+      if(!cur){errs.push(unknown?`${q}：${unknown}`:`${q}：どの項目か分かりません`);continue}
+      const ysr=r[1]?[+r[1]]:years; if(!ysr){errs.push(`${q}：何年か分かりません（「月 2025年 2026年」の行が必要です）`);continue}
+      if(v.length!==ysr.length){errs.push(`${q}：金額の数が年の数と合いません`);continue}
+      v.forEach((x,i)=>{if(!ysr[i]||PBLANK.test(x)) return; const n=parse(x); if(n==null||n<0&&!ADJ.includes(cur)){errs.push(`${q}：「${x}」を金額として読めません`);return} put(`${ysr[i]}-${String(mm).padStart(2,'0')}`,n,q)});
+      continue}
+    const k=titleOf(t,sec); if(k){title(k);years=null;continue}
+    if(/^(月|年月|合計|平均|総計|計|月平均|年間合計|total)/i.test(c[0])) continue;
+    if(c.slice(1).some(x=>num.test(x))){errs.push(`${q}：読めない行です`);continue}
+    if(t.length<=14&&!/[。、?？]/.test(t)){cur=null;years=null;unknown=`「${t.replace(/[#*【】「」:]/g,'').trim()}」という項目はないので入れません`} // 知らない項目名。続く金額を前の項目に入れない
+  }
+  return {errs,rows:[...out].map(([k,v])=>{const [x,m]=k.split('|');return {x,m,v,old:flowRaw(m,x)}}).sort((a,b)=>PKEYS.findIndex(x=>x[0]===a.x)-PKEYS.findIndex(x=>x[0]===b.x)||(a.m<b.m?-1:1))};
+}
+function renderPaste(){
+  const P=ui.paste, R=P.res;
+  main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><h2 style="margin:0">収入・支出の表をまとめて入れる</h2><button class="btn" data-pclose>やめる</button></div>
+  <p class="small sub" style="margin-top:10px">項目名の行、「月　2025年　2026年」の行、「1月　金額　金額」の行の順に貼り付けます。続けて次の項目を貼れば、何項目でも一度に読めます。</p>
+  <label class="small sub" for="psel" style="display:block;margin-top:12px">項目名の行がない表は、どの項目ですか</label><select id="psel" class="psel"><option value="">表に項目名が入っている</option>${[['i','収入'],['e','支出']].map(([g,n])=>`<optgroup label="${n}">${PKEYS.filter(x=>x[2]===g).map(x=>`<option value="${x[0]}" ${P.item===x[0]?'selected':''}>${x[1]}</option>`).join('')}</optgroup>`).join('')}</select>
+  <textarea id="ptext" class="pbox" aria-label="表の貼り付け欄" placeholder="食品&#10;月　2025年　2026年&#10;1月　10,000　12,000" autocomplete="off">${esc(P.text)}</textarea><button class="btn main" data-pcheck>内容を確認する</button></div><div id="pres"></div></div>`;
+  if(R) paintPaste();
+}
+// 実際に入れる行と、収入の内訳を入れると総収入が変わる月
+function pastePlan(){
+  const P=ui.paste, use=P.res.rows.filter(r=>r.old==null||P.over&&r.old!==r.v), isI=r=>INC.some(x=>x[0]===r.x);
+  const chg=[...new Set(use.filter(isI).map(r=>r.m))].sort().map(m=>({m,old:flowRaw(m,'i'),v:INC.reduce((a,x)=>a+(use.find(r=>r.m===m&&r.x===x[0])?.v??flowRaw(m,x[0])??0),0)})).filter(c=>c.old!=null&&c.old!==c.v);
+  return {chg,list:P.inc?use:use.filter(r=>!isI(r)||!chg.some(c=>c.m===r.m))};
+}
+function paintPaste(){
+  const P=ui.paste,{rows,errs}=P.res, {chg,list}=pastePlan(), fresh=rows.filter(r=>r.old==null), diffr=rows.filter(r=>r.old!=null&&r.old!==r.v), same=rows.length-fresh.length-diffr.length, n=list.length;
+  const keys=[...new Set(rows.map(r=>r.x))], sum=l=>l.reduce((a,r)=>a+r.v,0);
+  $('#pres').innerHTML=`<div class="card"><h2>確認</h2>${errs.length?`<div class="notice"><p>入れられない行が${errs.length}件あります</p>${errs.slice(0,12).map(e=>`<p class="small" style="font-weight:400">${esc(e)}</p>`).join('')}${errs.length>12?`<p class="small">ほか${errs.length-12}件</p>`:''}</div>`:''}
+  ${rows.length?`<p>新しく入る ${fresh.length}件${diffr.length?`・入力済みで額が違う ${diffr.length}件`:''}${same?`・入力済みで同じ額 ${same}件`:''}</p>
+    ${keys.map(k=>{const l=rows.filter(r=>r.x===k), ys=[...new Set(l.map(r=>r.m.slice(0,4)))];return `<div class="trow"><details><summary>${pName(k)}</summary><div class="pt sub"><span></span><span>今の額</span><span>貼った額</span></div>${l.map(r=>`<div class="pt"><span>${fName(r.m)}</span><span class="num">${yen(r.old)}</span><span class="num">${yen(r.v)}</span></div>`).join('')}</details><p class="small sub">${ys.map(y=>{const a=l.filter(r=>r.m.startsWith(y));return `${y}年 ${a.length}か月分 <span class="num">${yen(sum(a))}円</span>`}).join('<br>')}</p></div>`}).join('')}
+    ${diffr.length?`<div style="margin-top:14px"><b class="small">入力済みで額が違う月</b><div class="pt sub"><span></span><span>今の額</span><span>貼った額</span></div>${diffr.map(r=>`<div class="pt"><span>${pName(r.x)} ${r.m.replace('-','/')}</span><span class="num">${yen(r.old)}</span><span class="num">${yen(r.v)}</span></div>`).join('')}<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pover" ${P.over?'checked':''} style="width:20px;height:20px">この${diffr.length}件も貼った額に変える</label></div>`:''}
+    ${chg.length?`<div style="margin-top:14px"><b class="small">総収入が変わる月</b><p class="small sub">収入の内訳の合計が、入力済みの総収入と違います。</p><div class="pt sub"><span></span><span>今の総収入</span><span>内訳の合計</span></div>${chg.map(r=>`<div class="pt"><span>${fName(r.m)}</span><span class="num">${yen(r.old)}</span><span class="num">${yen(r.v)}</span></div>`).join('')}<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pinc" ${P.inc?'checked':''} style="width:20px;height:20px;flex:none">この${chg.length}か月の収入も入れて、総収入を内訳の合計に変える</label></div>`:''}
+    <div class="btns"><button class="btn main" data-papply ${n?'':'disabled'}>${n?`${n}件を入れる`:chg.length?'入れる金額がありません':'新しく入る金額はありません'}</button></div>`:'<p>読み取れた金額がありません。</p>'}</div>`;
+}
+function applyPaste(){
+  const l=pastePlan().list; if(!l.length) return;
+  try{localStorage.setItem(PREV,JSON.stringify(S))}catch(e){toast('今の内容を控えられないため、中止しました');return}
+  l.forEach(r=>setFlow(r.m,r.x,r.v)); if(!save()){S=keepFlow(clean(JSON.parse(localStorage.getItem(PREV))));return}
+  ui.paste=null; ui.fh=l.map(r=>r.m).sort().at(-1); go('fhome'); toast(`${l.length}件を入れました`);
 }
 
 /* ===== 設定 ===== */
@@ -704,6 +821,13 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b||b.disabled||locked) return; const d=b.dataset;
   if(b.id==='locknow'){lockNow();return}
   if(d.tab||d.fm||d.fy||d.flowgo||d.flowv) ui.fedit=null; // 月を移ったら、入力済みの収支はまた変えられないようにする
+  if('popen' in d){ui.paste={text:'',item:'',res:null,over:false,inc:false};go('finput');return}
+  if('pclose' in d){ui.paste=null;go('finput');return}
+  if('pcheck' in d){const P=ui.paste;P.text=$('#ptext').value;P.item=$('#psel').value;P.over=P.inc=false;P.res=parseTable(P.text,P.item);paintPaste();$('#pres').scrollIntoView({block:'start',behavior:'smooth'});return}
+  if('papply' in d){applyPaste();return}
+  if(d.tab||d.flowgo) ui.paste=null;
+  if(d.xg){ui.fx=ui.fx===d.xg?null:d.xg;paintItem();return}
+  if(d.tab||d.fopen||d.flowgo) ui.fx=null;
   if(d.tab){if(d.tab==='home')ui.home=null;if(d.tab==='input'){ui.month=null;ui.pickYear=null}if(d.tab==='fhome')ui.fh=null;if(d.tab==='fhist')ui.hy=null;if(d.tab==='finput'){ui.fm=null;ui.fy=null}go(d.tab)}
   else if(d.go){ui.month=d.go;ui.pickYear=+d.go.slice(0,4);go('input')}
   else if(d.home){ui.home=d.home;render()}
@@ -712,8 +836,8 @@ document.addEventListener('click',e=>{
   else if(d.flowv){ui.flow=d.flowv;render()}
   else if('neg' in d){const r=b.closest('.frow'),k=r.dataset.flow,v=flowRaw(ui.fm,k);if(v){setFlow(ui.fm,k,-v);save();r.querySelector('input').value=yen(-v);paintFlow()}else r.querySelector('.diff').textContent='先に金額を入れてください'}
   else if('fedit' in d){ui.fedit=ui.fm;render()}
-  else if('esum' in d){const m=ui.fm,x=expSum(m);if(confirm(`${fName(m)}の総支出を ${yen(flowOf(m,'e'))}円 から、項目の合計 ${yen(x)}円 に変えますか？`)){setFlow(m,'e',x);save();render()}}
-  else if('eauto' in d){const m=ui.fm;if(confirm(`${fName(m)}の総支出を ${yen(flowRaw(m,'e'))}円 から、自動の ${yen(autoE(m))}円 に変えますか？`)){setFlow(m,'e',null);save();render()}}
+  else if('esum' in d){const m=ui.fm,x=expSum(m);if(confirm(`${fName(m)}の総支出を ${yen(flowOf(m,'e'))}円 から、項目の合計 ${yen(x)}円 に変えますか？\nこのあと項目を直すと、総支出も変わります。`)){setFlow(m,'e',null);setFlow(m,'es',1);save();render()}}
+  else if('eauto' in d){const m=ui.fm;if(confirm(`${fName(m)}の総支出を ${yen(flowOf(m,'e'))}円 から、自動の ${yen(autoE(m))}円 に変えますか？`)){setFlow(m,'e',null);setFlow(m,'es',null);save();render()}}
   else if(d.flowgo){ui.fm=d.flowgo;ui.fy=+d.flowgo.slice(0,4);go('finput')}
   else if(d.fh){ui.fh=d.fh;render()}
   else if(d.fopen){ui.fh=d.fopen;go('fhome')}
@@ -736,6 +860,8 @@ document.addEventListener('click',e=>{
   else if('ydel' in d){const y=+b.closest('[data-y]').dataset.y;if(confirm(`${y-1}年の総資産を削除しますか？`)){S.years=S.years.filter(x=>x.year!==y);save();render()}}
 });
 main.addEventListener('input',e=>{
+  if(e.target.id==='ptext'||e.target.id==='psel'){ui.paste.text=$('#ptext').value;ui.paste.item=$('#psel').value;ui.paste.res=null;$('#pres').innerHTML='';return} // 貼り直したら、確認からやり直す
+  if(e.target.id==='pover'||e.target.id==='pinc'){ui.paste[e.target.id.slice(1)]=e.target.checked;paintPaste();return}
   const r=e.target.closest('.frow'); if(!r) return; const v=parse(e.target.value);
   if(r.dataset.flow){if(e.target.readOnly)return;const bad=v===undefined||v<0&&!ADJ.includes(r.dataset.flow);if(bad)e.target.setAttribute('aria-invalid','true');else{e.target.removeAttribute('aria-invalid');setFlow(ui.fm,r.dataset.flow,v);save()}r.querySelector('.diff').innerHTML=bad?'<span class="down">数字で入力してください</span>':'';paintFlow();return}
   if(v===undefined) e.target.setAttribute('aria-invalid','true'); else{e.target.removeAttribute('aria-invalid');setVal(r.dataset.id,ui.month,v);save()}
