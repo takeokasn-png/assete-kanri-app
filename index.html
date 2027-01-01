@@ -337,6 +337,7 @@ function renderHome(){
     ${movers.length?`<div class="movers small"><span class="sub">主な動き</span>　${movers.map(x=>`<span style="display:inline-block;margin-right:16px">${esc(x.n)} ${D(x.d)}</span>`).join('')}</div>`:''}
     ${miss.length?`<p class="small sub" style="margin-top:10px">未入力の${miss.length}件（${miss.map(i=>esc(nameAt(i,m))).join('、')}）は前回の額で計算しています。<button class="link" data-go="${m}">入力する</button></p>`:''}
   </div>
+  <div class="card">${checkRow(checks().open.length)}</div>
   <div class="home-grid"><div class="card"><div class="row"><h2 style="margin:0">総資産の推移</h2><div class="seg"><button data-range="year" aria-pressed="${ui.range==='year'}">1年</button><button data-range="all" aria-pressed="${ui.range==='all'}">全期間</button></div></div><div class="chart" id="chart"></div>
     ${[['cash','現金資産',c],['stock','株式資産',s]].map(([g,n,v])=>`<div class="subchart"><div class="row"><h3>${n}の推移</h3><b class="num">${yen(v)}円</b></div><div class="chart" id="chart_${g}"></div></div>`).join('')}
     ${ui.range==='all'?`<p class="small sub" style="margin-top:8px">${(l=>l.length?`点線（${mName(l[0].m)}〜${mName(l.at(-1).m)}）は、収支と総資産から計算した目安です。`:`現金と株式は、分けて入力した${mName(ms[0])}からの表示です。`)(pastSplit())}</p>`:''}</div>
@@ -686,13 +687,21 @@ function checks(){
   }
   for(let m=rec[0];m&&m<rec.at(-1);m=mAdd(m,1)) if(!rec.includes(m)) add('miss','bnone',m,'','月末の残高が入っていない','前後の月は入っています','',1);
   for(const m of rec){const ms=missing(m); if(ms.length) add('miss','bitem',m,'','残高の一部が空欄',`${ms.map(i=>nameAt(i,m)).join('、')}（前回の額で計算しています）`,ms.map(i=>i.id),1)}
+  // 残高：前の月から急に変わった項目、前の月とまったく同じ月、総資産の大きな動き
+  rec.forEach((m,n)=>{const p=rec[n-1], q=rec[n+1]; if(!p) return;
+    const its=S.items.filter(i=>i.group!=='ref'&&raw(i.id,m)!=null&&raw(i.id,p)!=null);
+    for(const i of its){const v=raw(i.id,m),b=raw(i.id,p),x=q?raw(i.id,q):null, far=(a,c)=>Math.abs(a-c)>=100000&&(a>0&&c>0?Math.max(a,c)>=Math.min(a,c)*5:a<0||c<0);
+      if(far(v,b)&&(x==null||far(v,x))) add('odd','spike',m,i.id,`${nameAt(i,m)}の残高が${x==null?'前の月':'前後の月'}と大きく違う`,`${y(v)}（前の月 ${y(b)}${x==null?'':`、次の月 ${y(x)}`}）`,[b,v,x],1)}
+    if(its.length>=3&&its.every(i=>raw(i.id,m)===raw(i.id,p))) add('odd','same',m,'','残高が前の月とすべて同じ','前回の額のまま、直し忘れているかもしれません',its.map(i=>raw(i.id,m)),1);
+    const t=total(m), b=total(p); if(b>0&&Math.abs(t-b)>=b*.2) add('odd','total',m,'','総資産が前の月から20%以上動いた',`${y(b)} → ${y(t)}（${t>b?'+':'−'}${pct(Math.abs(t-b),b)}）`,[b,t],1);
+  });
   const ni=rec.slice(1).filter(m=>invAt(m,'t')==null||invAt(m,'k')==null); if(ni.length) add('miss','inv',ni[0],'','積立投資か持株の購入が入っていない',`${ni.length}か月分。入れると、生活での増減と値動きが出ます`,'');
   out.sort((a,b)=>a.m<b.m?1:a.m>b.m?-1:0); const ok=S.ok||{};
   return {open:out.filter(c=>ok[c.id]!==c.sig),done:out.filter(c=>ok[c.id]===c.sig),rest:rest.reverse()};
 }
 function checkRow(n){return `<div class="row"><span>数字のチェック　<b>${n?`気になるところ ${n}件`:'気になるところはありません'}</b></span><button class="btn" data-check>見る</button></div>`}
 function renderCheck(){
-  const C=checks(), row=(c,done)=>`<div class="trow"><div class="row"><b>${esc(c.title)}</b><span class="num small sub">${fName(c.m)}</span></div><p class="small sub">${esc(c.text)}</p><div class="btns" style="margin-top:6px"><button class="btn" ${c.asset?`data-go="${c.m}"`:`data-flowgo="${c.m}"`}>入力を開く</button><button class="btn" data-${done?'unok':'ok'}="${c.id}">${done?'一覧に戻す':'確認済みにする'}</button></div></div>`;
+  const C=checks(), row=(c,done)=>`<div class="trow"><div class="row"><b>${esc(c.title)}</b><span class="small sub" style="text-align:right;flex:none">${c.asset?'総資産':'現金収支'}<br><span class="num">${fName(c.m)}</span></span></div><p class="small sub">${esc(c.text)}</p><div class="btns" style="margin-top:6px"><button class="btn" ${c.asset?`data-go="${c.m}"`:`data-flowgo="${c.m}"`}>入力を開く</button><button class="btn" data-${done?'unok':'ok'}="${c.id}">${done?'一覧に戻す':'確認済みにする'}</button></div></div>`;
   const list=(l,done)=>l.slice(0,ui.call?l.length:30).map(c=>row(c,done)).join('');
   main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><h2 style="margin:0">数字のチェック</h2><b>${C.open.length}件</b></div><p class="small sub" style="margin-top:8px">気になるところを並べるだけで、数字は変えません。このままでよいものは「確認済みにする」を押すと消えます。その月の数字が変わると、また出ます。</p></div>
   ${CGROUP.map(([g,n])=>{const l=C.open.filter(c=>c.g===g);return l.length?`<div class="card"><h2 style="margin-bottom:4px">${n}（${l.length}件）</h2>${list(l)}${l.length>30&&!ui.call?`<button class="btn" data-call style="margin-top:12px">残り${l.length-30}件も表示</button>`:''}</div>`:''}).join('')}
@@ -857,7 +866,7 @@ setInterval(idleCheck,15000); document.addEventListener('visibilitychange',idleC
 /* ===== 操作 ===== */
 function render(){
   $('nav').hidden=$('#setbtn').hidden=locked; if(locked){renderLock();return}
-  document.querySelectorAll('header [data-tab]').forEach(b=>b.dataset.tab===(ui.tab==='check'?'fhome':ui.tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  document.querySelectorAll('header [data-tab]').forEach(b=>b.dataset.tab===(ui.tab==='check'?ui.cfrom:ui.tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   ({home:renderHome,input:renderInput,history:renderHistory,settings:renderSettings,fhome:renderFlowHome,fhist:renderFlowHist,finput:renderFlowInput,check:renderCheck})[ui.tab]();
 }
 function go(tab){ui.tab=tab;render();scrollTo(0,0)}
@@ -871,7 +880,7 @@ document.addEventListener('click',e=>{
   if('pcheck' in d){const P=ui.paste;P.text=$('#ptext').value;P.item=$('#psel').value;P.over=P.inc=false;P.res=parseTable(P.text,P.item);paintPaste();$('#pres').scrollIntoView({block:'start',behavior:'smooth'});return}
   if('papply' in d){applyPaste();return}
   if(d.tab||d.flowgo) ui.paste=null;
-  if('check' in d){ui.call=false;go('check');return}
+  if('check' in d){ui.call=false;ui.cfrom=ui.tab;go('check');return}
   if('call' in d){ui.call=true;render();return}
   if(d.ok){const c=checks().open.find(x=>x.id===d.ok);if(c){(S.ok=S.ok||{})[c.id]=c.sig;save();render()}return}
   if(d.unok){if(S.ok)delete S.ok[d.unok];save();render();return}
