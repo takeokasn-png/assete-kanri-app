@@ -664,6 +664,27 @@ function flowChart(el,rows){
 // 見つけて並べるだけで、数字は変えない。「確認済み」は、そのときの数字(sig)と一緒に覚え、数字が変わればまた出す
 const CGROUP=[['ng','数字が合わない'],['miss','入力もれ'],['odd','金額の入れまちがいかも']], STEADY=['s','x1','x5','x6','x7'];
 const median=l=>{const a=[...l].sort((x,y)=>x-y),h=a.length>>1;return a.length%2?a[h]:(a[h-1]+a[h])/2};
+// 指摘ごとの「どうすればいいか」
+function checkHint(c){
+  const kind=c.id.split('|')[0], [p,q]=c.sig.split(',').map(Number), ok='「確認済みにする」を押す';
+  return ({
+    inc:()=>`前の総収入が正しければ、収入の「調整」を ${yen(Math.abs(p-q))}円 ${p>q?'増やす':'減らす'}。内訳が正しければ、${ok}。`,
+    over:()=>'項目の桁まちがいや二重入力を直す。項目が正しければ、入力の「総支出を項目の合計にする」を押す。',
+    bal:()=>p<q?'支出のつけ忘れを探して足す。残高が正しく、見つからなければ、入力の「自動の額にする」を押す。':'総収入のつけ忘れか、支出の入れすぎを直す。残高と積立投資の額も見直す。',
+    gain:()=>'総収入のつけ忘れがないか見て足す。なければ、残高と積立投資の額を見直す。',
+    half:()=>`${c.title.startsWith('総収入')?'総収入':'総支出'}を入れる。`,
+    none:()=>'総収入と総支出を入れる。',
+    zero:()=>`収入があった月なら、入力の「直す」を押して入れ直す。本当に0円なら、${ok}。`,
+    item:()=>'家計簿を見て金額を入れる。なかった月なら0を入れる。',
+    digit:()=>`桁がまちがっていれば、入力の「直す」を押して直す。合っていれば、${ok}。`,
+    bnone:()=>`通帳や口座の画面を見て、その月末の残高を入れる。わからなければ、${ok}。`,
+    bitem:()=>'その月末の残高を入れる。解約した口座なら、設定の「項目」で「終了」にする。',
+    inv:()=>'この月に1か月分の額を入れる。次に変えるまで先の月にも使われる。投資がなければ0を入れる。',
+    spike:()=>`桁まちがいや、別の口座の額が入っていないか見て直す。実際にお金が動いた月なら、${ok}。`,
+    same:()=>`その月末の残高に直す。本当に動いていなければ、${ok}。`,
+    total:()=>`この月と前の月の残高に、桁まちがいがないか見て直す。実際の入出金や値動きなら、${ok}。`
+  })[kind]?.()||'';
+}
 function checks(){
   const out=[], rest=[], fm=flowMonths(), rec=recorded(), y=v=>`${yen(v)}円`, label=k=>pName(k);
   const add=(g,kind,m,k,title,text,sig,asset)=>out.push({g,id:`${kind}|${m}|${k}`,m,title,text,sig:String(sig),asset});
@@ -674,7 +695,7 @@ function checks(){
     if(a!=null&&e!=null&&Math.abs(e-a)>=10000) add('ng','bal',m,'','総支出が、残高の動きと1万円以上違う',`総支出 ${y(e)} ／ 残高から計算 ${y(a)}（差 ${y(e-a)}）`,[e,a]);
     if(i!=null&&l!=null&&i<l) add('ng','gain',m,'','現金の増え方が、総収入より多い',`生活での増減 ${y(l)} ／ 総収入 ${y(i)}`,[l,i]);
     if((i==null)!==(e==null)) add('miss','half',m,'',`${i==null?'総収入':'総支出'}が入っていない`,`${i==null?'総支出':'総収入'}は ${y(i??e)}`,[i,e]);
-    if(i===0) add('odd','zero',m,'','総収入が0円になっている','本当に0円なら「確認済み」にしてください',0);
+    if(i===0) add('odd','zero',m,'','総収入が0円になっている','今の総収入は 0円',0);
     if(xs!=null&&e!=null&&xs<e) rest.push({m,v:e-xs,e});
   }
   for(let m=fm[0];m&&m<fm.at(-1);m=mAdd(m,1)) if(!hasFlow(m)) add('miss','none',m,'','収支が入っていない','前後の月は入っています','');
@@ -683,7 +704,7 @@ function checks(){
     const md=median(l.map(m=>flowRaw(m,k)));
     for(const m of fm){const v=flowRaw(m,k);
       if(v==null){if(inc?hasParts(m):expSum(m)!=null) add('miss','item',m,k,`${label(k)}が空欄`,'同じ月のほかの項目は入っています','');}
-      else if(md>0&&(v>=md*5||v<=md/5)) add('odd','digit',m,k,`${label(k)}がふだんと大きく違う`,`${y(v)}（ふだんは ${y(Math.round(md))}くらい）`,v)}
+      else if(md>0&&v!==0&&(v>=md*5||v<=md/5)) add('odd','digit',m,k,`${label(k)}がふだんと大きく違う`,`${y(v)}（ふだんは ${y(Math.round(md))}くらい）`,v)}
   }
   for(let m=rec[0];m&&m<rec.at(-1);m=mAdd(m,1)) if(!rec.includes(m)) add('miss','bnone',m,'','月末の残高が入っていない','前後の月は入っています','',1);
   for(const m of rec){const ms=missing(m); if(ms.length) add('miss','bitem',m,'','残高の一部が空欄',`${ms.map(i=>nameAt(i,m)).join('、')}（前回の額で計算しています）`,ms.map(i=>i.id),1)}
@@ -701,7 +722,7 @@ function checks(){
 }
 function checkRow(n){return `<div class="row"><span>数字のチェック　<b>${n?`気になるところ ${n}件`:'気になるところはありません'}</b></span><button class="btn" data-check>見る</button></div>`}
 function renderCheck(){
-  const C=checks(), row=(c,done)=>`<div class="trow"><div class="row"><b>${esc(c.title)}</b><span class="small sub" style="text-align:right;flex:none">${c.asset?'総資産':'現金収支'}<br><span class="num">${fName(c.m)}</span></span></div><p class="small sub">${esc(c.text)}</p><div class="btns" style="margin-top:6px"><button class="btn" ${c.asset?`data-go="${c.m}"`:`data-flowgo="${c.m}"`}>入力を開く</button><button class="btn" data-${done?'unok':'ok'}="${c.id}">${done?'一覧に戻す':'確認済みにする'}</button></div></div>`;
+  const C=checks(), row=(c,done)=>`<div class="trow"><div class="row"><b>${esc(c.title)}</b><span class="small sub" style="text-align:right;flex:none">${c.asset?'総資産':'現金収支'}<br><span class="num">${fName(c.m)}</span></span></div>${done?'':`<p class="small" style="margin-top:4px"><b style="color:var(--accent)">対応</b>　${esc(checkHint(c))}</p>`}<p class="small sub" style="margin-top:2px">${esc(c.text)}</p><div class="btns" style="margin-top:6px"><button class="btn" ${c.asset?`data-go="${c.m}"`:`data-flowgo="${c.m}"`}>入力を開く</button><button class="btn" data-${done?'unok':'ok'}="${c.id}">${done?'一覧に戻す':'確認済みにする'}</button></div></div>`;
   const list=(l,done)=>l.slice(0,ui.call?l.length:30).map(c=>row(c,done)).join('');
   main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><h2 style="margin:0">数字のチェック</h2><b>${C.open.length}件</b></div><p class="small sub" style="margin-top:8px">気になるところを並べるだけで、数字は変えません。このままでよいものは「確認済みにする」を押すと消えます。その月の数字が変わると、また出ます。</p></div>
   ${CGROUP.map(([g,n])=>{const l=C.open.filter(c=>c.g===g);return l.length?`<div class="card"><h2 style="margin-bottom:4px">${n}（${l.length}件）</h2>${list(l)}${l.length>30&&!ui.call?`<button class="btn" data-call style="margin-top:12px">残り${l.length-30}件も表示</button>`:''}</div>`:''}).join('')}
