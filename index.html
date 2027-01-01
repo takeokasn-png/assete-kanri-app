@@ -224,6 +224,7 @@ function clean(d){
   // 月ごとの総収入(i)と総支出(e)、毎月の積立投資(t)と持株の購入(k)。入っていない古いデータでは null のままにして、呼び出し側で今の収支を残す
   s.flow=null;
   if(d.flow&&typeof d.flow==='object'){s.flow={};for(const m of Object.keys(d.flow)) if(isMonth(m)) for(const k of ['i','i0','e','es','t','k',...INC.map(x=>x[0]),...EXP.map(x=>x[0])]) if(isNum(d.flow[m]?.[k])&&(d.flow[m][k]>=0||k==='i'||ADJ.includes(k))) (s.flow[m]=s.flow[m]||{})[k]=d.flow[m][k]}
+  s.ok={}; if(d.ok&&typeof d.ok==='object') for(const k of Object.keys(d.ok)) if(/^\w+\|\d{4}-\d{2}\|\w*$/.test(k)&&typeof d.ok[k]==='string') s.ok[k]=d.ok[k]; // チェックで「確認済み」にしたもの
   return s;
 }
 // 2021年1月からの収入の内訳。合計を総収入 i としても保存する
@@ -548,38 +549,39 @@ function renderFlowHome(){
   if(!all.length){main.innerHTML=`<div class="card narrow"><h2>まだ入力がありません</h2><div class="btns"><button class="btn main" data-flowgo="${due}">収支を入力する</button></div></div>`;return}
   const m=all.includes(ui.fh)?ui.fh:all.at(-1), at=all.indexOf(m), y=m.slice(0,4), ms=all.filter(x=>x.slice(0,4)===y&&x<=m), I=flowOf(m,'i'), E=flowOf(m,'e'), IY=flowSum(ms,'i'), EY=flowSum(ms,'e');
   const cells=(n,a,b)=>`<span>${n}</span><span class="num">${yen(a)}</span><span class="num">${yen(b)}</span>`, line=(n,a,b,c='')=>`<div class="ft ${c}">${cells(n,a,b)}</div>`,
-    xline=(x,a,b)=>`<button class="ft" data-xg="${x[0]}|${y}" aria-expanded="false">${cells(x[1]+CAR,a,b)}</button>`, head=`<div class="ft sub small"><span></span><span>${+m.slice(5)}月</span><span>年初から</span></div>`;
+    xline=(x,a,b)=>`<button class="ft" data-xg="${x[0]}|${y}" aria-expanded="false">${cells(x[1].replace('（手取り）','')+CAR,a,b)}</button>`, head=`<div class="ft sub small"><span></span><span>${+m.slice(5)}月</span><span>年初から</span></div>`;
   // 合計と項目の差を、項目がない月と項目に入っていない分に分ける
   const part=(title,items,k,sumOf)=>{
     const has=ms.filter(x=>sumOf(x)!=null), bare=ms.filter(x=>sumOf(x)==null&&flowOf(x,k)!=null), rest=x=>sumOf(x)==null||flowOf(x,k)==null?0:flowOf(x,k)-sumOf(x), ry=has.reduce((a,x)=>a+rest(x),0), b0=bare.includes(m)?flowOf(m,k):null;
-    return `<div class="card"><h2 style="margin-bottom:4px">${title}</h2>${k==='e'&&has.length?XNOTE:''}${head}${has.length?items.map(x=>k==='e'?xline(x,flowRaw(m,x[0]),flowSum(ms,x[0])):line(x[1].replace('（手取り）',''),flowRaw(m,x[0]),flowSum(ms,x[0]))).join('')+(rest(m)||ry?line('項目に入っていない分',rest(m)||null,ry):''):''}${bare.length?line('内訳なし',b0,flowSum(bare,k)):''}${line(k==='i'?'総収入':'総支出',flowOf(m,k),flowSum(ms,k),'sum')}</div>`};
+    return `<div class="card"><h2 style="margin-bottom:4px">${title}</h2>${has.length?XNOTE:''}${head}${has.length?items.map(x=>xline(x,flowRaw(m,x[0]),flowSum(ms,x[0]))).join('')+(rest(m)||ry?line('項目に入っていない分',rest(m)||null,ry):''):''}${bare.length?line('内訳なし',b0,flowSum(bare,k)):''}${line(k==='i'?'総収入':'総支出',flowOf(m,k),flowSum(ms,k),'sum')}</div>`};
   const rows=Array.from({length:12},(_,k)=>flowRow(mAdd(m,k-11)));
   main.innerHTML=`<div class="narrow">${!all.includes(due)&&m===all.at(-1)&&due>m?`<div class="notice row"><span>${fName(due)}の収支がまだ入力されていません</span><button class="btn main" data-flowgo="${due}">入力する</button></div>`:''}
   <div class="card"><div class="row"><h2 style="margin:0">${fName(m)}の現金収支</h2><div style="display:flex;gap:6px"><button class="btn icon" data-fh="${all[at-1]||''}" ${at>0?'':'disabled'} aria-label="前の月">‹</button><button class="btn icon" data-fh="${all[at+1]||''}" ${all[at+1]?'':'disabled'} aria-label="次の月">›</button></div></div>
     <p class="small sub" style="margin-top:10px">差引</p><div class="hero-num" style="margin-top:0">${D(flowGap(I,E))}${flowGap(I,E)==null?'':'<span style="font-size:.5em">円</span>'}</div>
     ${head}${line('総収入',I,IY)}${line('総支出',E,EY)}<div class="ft sum"><span>差引</span>${D(flowGap(I,E))}${D(flowGap(IY,EY))}</div>
     <div class="btns"><button class="btn" data-flowgo="${m}">この月の入力を開く</button></div></div>
+  <div class="card">${checkRow(checks().open.length)}</div>
   ${part('収入の内訳',INC,'i',x=>hasParts(x)?flowRaw(x,'i'):null)}${part('支出の内訳',EXP,'e',expSum)}
   <div class="card"><h2 style="margin:0">直近12か月</h2>${flowLegend}<div class="chart" id="fchart"></div></div></div>`;
   flowChart($('#fchart'),rows);
   if(ui.fx){ui.fx=ui.fx.split('|')[0]+'|'+y;paintItem()} // 月を移っても、開いている項目はその年のグラフにする
 }
-// 支出の項目を押したら、その年の月ごとの棒グラフをすぐ下に開く
+// 収入・支出の項目を押したら、その年の月ごとの棒グラフをすぐ下に開く
 const CAR='<span class="car" aria-hidden="true">›</span>', XNOTE='<p class="small sub">項目を押すと、その年の月ごとのグラフが出ます。</p>';
 function paintItem(){
   main.querySelectorAll('.xg').forEach(x=>x.remove()); main.querySelectorAll('[data-xg]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.xg===ui.fx));
   const b=ui.fx&&main.querySelector(`[data-xg="${ui.fx}"]`); if(!b) return;
-  const [k,y]=ui.fx.split('|'), name=EXP.find(x=>x[0]===k)[1], rows=Array.from({length:12},(_,n)=>{const m=`${y}-${String(n+1).padStart(2,'0')}`;return {label:fName(m),v:flowRaw(m,k)}}), l=rows.filter(r=>r.v!=null), sum=l.reduce((a,r)=>a+r.v,0);
+  const [k,y]=ui.fx.split('|'), isI=INC.some(x=>x[0]===k), name=[...INC,...EXP].find(x=>x[0]===k)[1].replace('（手取り）','')+(ADJ.includes(k)?isI?'（収入）':'（支出）':''), rows=Array.from({length:12},(_,n)=>{const m=`${y}-${String(n+1).padStart(2,'0')}`;return {label:fName(m),v:flowRaw(m,k)}}), l=rows.filter(r=>r.v!=null), sum=l.reduce((a,r)=>a+r.v,0);
   const box=document.createElement('div'); box.className='xg'; b.after(box);
   box.innerHTML=`<b>${y}年の${name}</b>`+(l.length?`<p class="small sub">合計 <span class="num">${yen(sum)}円</span>　月平均 <span class="num">${yen(Math.round(sum/l.length))}円</span>（入力した${l.length}か月）</p><div class="chart"></div>`:'<p class="small sub">この年の入力はまだありません。</p>');
-  if(l.length) barChart(box.querySelector('.chart'),rows,`${y}年の${name}`);
+  if(l.length) barChart(box.querySelector('.chart'),rows,`${y}年の${name}`,isI?'var(--s1)':'var(--s2)');
 }
-function barChart(el,rows,name){
+function barChart(el,rows,name,col){
   const vals=rows.map(r=>r.v??0), W=Math.max(240,el.clientWidth),H=190,L=54,R=4,T=14,B=26,slot=(W-L-R)/rows.length,bw=Math.min(28,slot*.62);
   const mx=Math.max(0,...vals),mn=Math.min(0,...vals),rough=Math.max(mx-mn,400)/4,p10=10**Math.floor(Math.log10(rough)),step=[1,2,5,10].map(k=>k*p10).find(k=>k>=rough),lo=Math.floor(mn/step)*step,hi=Math.ceil(mx/step)*step||(lo?0:step);
   const X=k=>L+slot*(k+.5),Y=v=>T+(hi-v)/(hi-lo)*(H-T-B),f=v=>v.toFixed(1),base=Y(0),lab=v=>step%10000===0?man(v):yen(v);
   let g='';for(let v=lo;v<=hi+step/2;v+=step)g+=`<line x1="${L}" x2="${W-R}" y1="${f(Y(v))}" y2="${f(Y(v))}" stroke="var(--line)"/><text x="${L-8}" y="${f(Y(v)+4)}" text-anchor="end">${lab(v)}</text>`;
-  const bars=rows.map((r,k)=>{if(!r.v)return '';const x=X(k)-bw/2,t=Y(r.v),h=Math.abs(base-t),q=Math.min(4,h),d=r.v>0?1:-1;return `<path d="M${f(x)} ${f(base)}V${f(t+q*d)}Q${f(x)} ${f(t)} ${f(x+q)} ${f(t)}H${f(x+bw-q)}Q${f(x+bw)} ${f(t)} ${f(x+bw)} ${f(t+q*d)}V${f(base)}Z" fill="var(--s2)"/>`}).join('');
+  const bars=rows.map((r,k)=>{if(!r.v)return '';const x=X(k)-bw/2,t=Y(r.v),h=Math.abs(base-t),q=Math.min(4,h),d=r.v>0?1:-1;return `<path d="M${f(x)} ${f(base)}V${f(t+q*d)}Q${f(x)} ${f(t)} ${f(x+q)} ${f(t)}H${f(x+bw-q)}Q${f(x+bw)} ${f(t)} ${f(x+bw)} ${f(t+q*d)}V${f(base)}Z" fill="${col}"/>`}).join('');
   el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${g}<rect class="hl" y="${T}" width="${f(slot)}" height="${H-T-B}" fill="var(--text)" opacity=".07" visibility="hidden"/>${bars}${rows.map((r,k)=>`<text x="${f(X(k))}" y="${H-7}" text-anchor="middle">${k+1}</text>`).join('')}</svg><div class="tip" hidden></div>`;
   el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label',`${name}の月ごとの棒グラフ。`+rows.filter(r=>r.v!=null).map(r=>`${r.label} ${yen(r.v)}円`).join('、'));
   const tip=el.querySelector('.tip'),hl=el.querySelector('.hl');let cur=rows.length-1;
@@ -612,24 +614,25 @@ function renderFlowHist(){
 // 収入の項目ごとの年間合計。合計だけ入れた月は「内訳なし」に分け、足すと総収入と一致する
 function incYear(y){
   const ms=flowMonths().filter(m=>+m.slice(0,4)===y), bare=ms.filter(m=>flowRaw(m,'i')!=null&&!hasParts(m));
-  return {rows:INC.map(x=>[x[1].replace('（手取り）',''),flowSum(ms,x[0])]),bare:flowSum(bare,'i'),n:bare.length,total:flowSum(ms,'i')};
+  return {rows:INC.map(x=>[x[1].replace('（手取り）',''),flowSum(ms,x[0]),`${x[0]}|${y}`]),bare:flowSum(bare,'i'),n:bare.length,total:flowSum(ms,'i')};
 }
+// 年間合計の1行。x があれば、押すとグラフが開く
+const yearLine=([n,v,x])=>{const c=`<div class="row"><span>${n}${x?CAR:''}</span><b class="num">${yen(v)}</b></div>`;return x?`<button class="trow" data-xg="${x}" aria-expanded="false">${c}</button>`:`<div class="trow">${c}</div>`};
 function paintInc(isM,y,ys){
   const box=$('#flowInc'), y0=+INC_FROM.slice(0,4), l=(isM?[y]:[...ys].reverse()).filter(v=>v>=y0).map(v=>({y:v,...incYear(v)}));
   box.hidden=!l.length; if(!l.length) return;
-  const items=r=>[...r.rows,...(r.n?[[isM?`内訳なし（${r.n}か月分）`:'内訳なし',r.bare]]:[])];
-  box.innerHTML=isM?`<h2 style="margin-bottom:4px">${y}年の収入の内訳（年間合計）</h2>${items(l[0]).map(([n,v])=>`<div class="trow"><div class="row"><span>${n}</span><b class="num">${yen(v)}</b></div></div>`).join('')}<div class="trow"><div class="row"><span style="font-weight:600">総収入</span><b class="num">${yen(l[0].total)}</b></div></div>`
-    :`<h2 style="margin-bottom:4px">収入の内訳（年間合計）</h2>${l.map(r=>`<div class="trow"><div class="row"><span>${r.y}年</span><b class="num">${yen(r.total)}</b></div><div class="gaps small sub">${items(r).map(([n,v])=>`<span>${n} <span class="num">${yen(v)}</span></span>`).join('')}</div></div>`).join('')}`;
+  const body=r=>[...r.rows,...(r.n?[[`内訳なし（${r.n}か月分）`,r.bare]]:[])].map(yearLine).join('')+yearLine(['<b>総収入</b>',r.total]);
+  box.innerHTML=isM?`<h2 style="margin-bottom:4px">${y}年の収入の内訳（年間合計）</h2>${XNOTE}${body(l[0])}`
+    :`<h2 style="margin-bottom:4px">収入の内訳（年間合計）</h2>${XNOTE}${l.map((r,k)=>`<details class="trow" ${k?'':'open'}><summary>${r.y}年　<span class="num">${yen(r.total)}</span></summary>${body(r)}</details>`).join('')}`;
 }
 // 支出の項目ごとの年間合計。項目がない月と、項目に入っていない分を分けて出し、足すと総支出と一致する
 function paintExp(isM,y,ys){
   const box=$('#flowExp'), y0=+INC_FROM.slice(0,4), l=(isM?[y]:[...ys].reverse()).filter(v=>v>=y0);
   box.hidden=!l.length; if(!l.length) return;
-  const line=([n,v,x])=>{const c=`<div class="row"><span>${n}${x?CAR:''}</span><b class="num">${yen(v)}</b></div>`;return x?`<button class="trow" data-xg="${x}" aria-expanded="false">${c}</button>`:`<div class="trow">${c}</div>`};
   const body=v=>{const ms=flowMonths().filter(m=>+m.slice(0,4)===v), has=ms.filter(m=>expSum(m)!=null), bare=ms.filter(m=>expSum(m)==null&&flowOf(m,'e')!=null), sum=has.reduce((a,m)=>a+expSum(m),0), rest=has.reduce((a,m)=>a+flowOf(m,'e')-expSum(m),0);
     return {total:flowSum(ms,'e'),rows:[...EXP.map(x=>[x[1],flowSum(ms,x[0]),`${x[0]}|${v}`]),['<b>項目の合計</b>',has.length?sum:null],...(rest?[[rest>0?'項目に入っていない分':'項目の合計が多い分',rest]]:[]),...(bare.length?[[`内訳なし（${bare.length}か月分）`,flowSum(bare,'e')]]:[])]}};
-  if(isM){const r=body(y);box.innerHTML=`<h2 style="margin-bottom:4px">${y}年の支出の内訳（年間合計）</h2>${XNOTE}${r.rows.map(line).join('')}${line(['<b>総支出</b>',r.total])}`;return}
-  box.innerHTML=`<h2 style="margin-bottom:4px">支出の内訳（年間合計）</h2>${XNOTE}${l.map((v,k)=>{const r=body(v);return `<details class="trow" ${k?'':'open'}><summary>${v}年　<span class="num">${yen(r.total)}</span></summary>${r.rows.map(line).join('')}</details>`}).join('')}`;
+  if(isM){const r=body(y);box.innerHTML=`<h2 style="margin-bottom:4px">${y}年の支出の内訳（年間合計）</h2>${XNOTE}${r.rows.map(yearLine).join('')}${yearLine(['<b>総支出</b>',r.total])}`;return}
+  box.innerHTML=`<h2 style="margin-bottom:4px">支出の内訳（年間合計）</h2>${XNOTE}${l.map((v,k)=>{const r=body(v);return `<details class="trow" ${k?'':'open'}><summary>${v}年　<span class="num">${yen(r.total)}</span></summary>${r.rows.map(yearLine).join('')}</details>`}).join('')}`;
 }
 // 支出を縦棒、収入を線で重ねる。どちらも円なので目盛りは1つ
 function flowChart(el,rows){
@@ -654,6 +657,48 @@ function flowChart(el,rows){
   const at=ev=>show(Math.max(0,Math.min(rows.length-1,Math.floor((ev.clientX-el.getBoundingClientRect().left-L)/slot))));
   el.onpointermove=at;el.onpointerdown=at;el.onpointerleave=hide;el.onblur=hide;
   el.onkeydown=ev=>{if(ev.key==='ArrowLeft'){show(Math.max(0,cur-1));ev.preventDefault()}if(ev.key==='ArrowRight'){show(Math.min(rows.length-1,cur+1));ev.preventDefault()}};
+}
+
+/* ===== 数字のチェック ===== */
+// 見つけて並べるだけで、数字は変えない。「確認済み」は、そのときの数字(sig)と一緒に覚え、数字が変わればまた出す
+const CGROUP=[['ng','数字が合わない'],['miss','入力もれ'],['odd','金額の入れまちがいかも']], STEADY=['s','x1','x5','x6','x7'];
+const median=l=>{const a=[...l].sort((x,y)=>x-y),h=a.length>>1;return a.length%2?a[h]:(a[h-1]+a[h])/2};
+function checks(){
+  const out=[], rest=[], fm=flowMonths(), rec=recorded(), y=v=>`${yen(v)}円`, label=k=>pName(k);
+  const add=(g,kind,m,k,title,text,sig,asset)=>out.push({g,id:`${kind}|${m}|${k}`,m,title,text,sig:String(sig),asset});
+  for(const m of fm){
+    const i=flowOf(m,'i'), e=flowOf(m,'e'), i0=flowRaw(m,'i0'), xs=expSum(m), a=autoE(m), l=liveAt(m);
+    if(hasParts(m)&&i0!=null&&i0!==i) add('ng','inc',m,'','総収入が、内訳を入れる前と違う',`前の総収入 ${y(i0)} ／ 内訳の合計 ${y(i)}（差 ${y(i-i0)}）`,[i0,i]);
+    if(xs!=null&&e!=null&&xs>e) add('ng','over',m,'','支出の項目の合計が、総支出より多い',`項目の合計 ${y(xs)} ／ 総支出 ${y(e)}（${y(xs-e)}多い）`,[xs,e]);
+    if(a!=null&&e!=null&&Math.abs(e-a)>=10000) add('ng','bal',m,'','総支出が、残高の動きと1万円以上違う',`総支出 ${y(e)} ／ 残高から計算 ${y(a)}（差 ${y(e-a)}）`,[e,a]);
+    if(i!=null&&l!=null&&i<l) add('ng','gain',m,'','現金の増え方が、総収入より多い',`生活での増減 ${y(l)} ／ 総収入 ${y(i)}`,[l,i]);
+    if((i==null)!==(e==null)) add('miss','half',m,'',`${i==null?'総収入':'総支出'}が入っていない`,`${i==null?'総支出':'総収入'}は ${y(i??e)}`,[i,e]);
+    if(i===0) add('odd','zero',m,'','総収入が0円になっている','本当に0円なら「確認済み」にしてください',0);
+    if(xs!=null&&e!=null&&xs<e) rest.push({m,v:e-xs,e});
+  }
+  for(let m=fm[0];m&&m<fm.at(-1);m=mAdd(m,1)) if(!hasFlow(m)) add('miss','none',m,'','収支が入っていない','前後の月は入っています','');
+  for(const k of STEADY){ // 毎月ほぼ決まって出る項目だけ、空欄と桁まちがいを見る
+    const inc=k==='s', l=fm.filter(m=>flowRaw(m,k)!=null); if(l.length<6) continue;
+    const md=median(l.map(m=>flowRaw(m,k)));
+    for(const m of fm){const v=flowRaw(m,k);
+      if(v==null){if(inc?hasParts(m):expSum(m)!=null) add('miss','item',m,k,`${label(k)}が空欄`,'同じ月のほかの項目は入っています','');}
+      else if(md>0&&(v>=md*5||v<=md/5)) add('odd','digit',m,k,`${label(k)}がふだんと大きく違う`,`${y(v)}（ふだんは ${y(Math.round(md))}くらい）`,v)}
+  }
+  for(let m=rec[0];m&&m<rec.at(-1);m=mAdd(m,1)) if(!rec.includes(m)) add('miss','bnone',m,'','月末の残高が入っていない','前後の月は入っています','',1);
+  for(const m of rec){const ms=missing(m); if(ms.length) add('miss','bitem',m,'','残高の一部が空欄',`${ms.map(i=>nameAt(i,m)).join('、')}（前回の額で計算しています）`,ms.map(i=>i.id),1)}
+  const ni=rec.slice(1).filter(m=>invAt(m,'t')==null||invAt(m,'k')==null); if(ni.length) add('miss','inv',ni[0],'','積立投資か持株の購入が入っていない',`${ni.length}か月分。入れると、生活での増減と値動きが出ます`,'');
+  out.sort((a,b)=>a.m<b.m?1:a.m>b.m?-1:0); const ok=S.ok||{};
+  return {open:out.filter(c=>ok[c.id]!==c.sig),done:out.filter(c=>ok[c.id]===c.sig),rest:rest.reverse()};
+}
+function checkRow(n){return `<div class="row"><span>数字のチェック　<b>${n?`気になるところ ${n}件`:'気になるところはありません'}</b></span><button class="btn" data-check>見る</button></div>`}
+function renderCheck(){
+  const C=checks(), row=(c,done)=>`<div class="trow"><div class="row"><b>${esc(c.title)}</b><span class="num small sub">${fName(c.m)}</span></div><p class="small sub">${esc(c.text)}</p><div class="btns" style="margin-top:6px"><button class="btn" ${c.asset?`data-go="${c.m}"`:`data-flowgo="${c.m}"`}>入力を開く</button><button class="btn" data-${done?'unok':'ok'}="${c.id}">${done?'一覧に戻す':'確認済みにする'}</button></div></div>`;
+  const list=(l,done)=>l.slice(0,ui.call?l.length:30).map(c=>row(c,done)).join('');
+  main.innerHTML=`<div class="narrow"><div class="card"><div class="row"><h2 style="margin:0">数字のチェック</h2><b>${C.open.length}件</b></div><p class="small sub" style="margin-top:8px">気になるところを並べるだけで、数字は変えません。このままでよいものは「確認済みにする」を押すと消えます。その月の数字が変わると、また出ます。</p></div>
+  ${CGROUP.map(([g,n])=>{const l=C.open.filter(c=>c.g===g);return l.length?`<div class="card"><h2 style="margin-bottom:4px">${n}（${l.length}件）</h2>${list(l)}${l.length>30&&!ui.call?`<button class="btn" data-call style="margin-top:12px">残り${l.length-30}件も表示</button>`:''}</div>`:''}).join('')}
+  ${C.open.length?'':'<div class="card"><p>気になるところはありません。</p></div>'}
+  ${C.rest.length?`<details class="card"><summary>総支出のうち、項目に入っていない分（${C.rest.length}か月）</summary><p class="small sub" style="margin-top:8px">まちがいとは限らないので、件数には入れていません。月を押すと入力が開きます。</p>${C.rest.map(r=>`<button class="ft" data-flowgo="${r.m}"><span>${fName(r.m)}</span><span class="num">${yen(r.v)}</span><span class="num sub">${pct(r.v,r.e)}</span></button>`).join('')}</details>`:''}
+  ${C.done.length?`<details class="card"><summary>確認済み（${C.done.length}件）</summary>${list(C.done,true)}</details>`:''}</div>`;
 }
 
 /* ===== 収入・支出の表をまとめて貼り付け ===== */
@@ -812,8 +857,8 @@ setInterval(idleCheck,15000); document.addEventListener('visibilitychange',idleC
 /* ===== 操作 ===== */
 function render(){
   $('nav').hidden=$('#setbtn').hidden=locked; if(locked){renderLock();return}
-  document.querySelectorAll('header [data-tab]').forEach(b=>b.dataset.tab===ui.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
-  ({home:renderHome,input:renderInput,history:renderHistory,settings:renderSettings,fhome:renderFlowHome,fhist:renderFlowHist,finput:renderFlowInput})[ui.tab]();
+  document.querySelectorAll('header [data-tab]').forEach(b=>b.dataset.tab===(ui.tab==='check'?'fhome':ui.tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  ({home:renderHome,input:renderInput,history:renderHistory,settings:renderSettings,fhome:renderFlowHome,fhist:renderFlowHist,finput:renderFlowInput,check:renderCheck})[ui.tab]();
 }
 function go(tab){ui.tab=tab;render();scrollTo(0,0)}
 const itemOf=el=>S.items.find(i=>i.id===el.closest('[data-item]').dataset.item);
@@ -826,6 +871,10 @@ document.addEventListener('click',e=>{
   if('pcheck' in d){const P=ui.paste;P.text=$('#ptext').value;P.item=$('#psel').value;P.over=P.inc=false;P.res=parseTable(P.text,P.item);paintPaste();$('#pres').scrollIntoView({block:'start',behavior:'smooth'});return}
   if('papply' in d){applyPaste();return}
   if(d.tab||d.flowgo) ui.paste=null;
+  if('check' in d){ui.call=false;go('check');return}
+  if('call' in d){ui.call=true;render();return}
+  if(d.ok){const c=checks().open.find(x=>x.id===d.ok);if(c){(S.ok=S.ok||{})[c.id]=c.sig;save();render()}return}
+  if(d.unok){if(S.ok)delete S.ok[d.unok];save();render();return}
   if(d.xg){ui.fx=ui.fx===d.xg?null:d.xg;paintItem();return}
   if(d.tab||d.fopen||d.flowgo) ui.fx=null;
   if(d.tab){if(d.tab==='home')ui.home=null;if(d.tab==='input'){ui.month=null;ui.pickYear=null}if(d.tab==='fhome')ui.fh=null;if(d.tab==='fhist')ui.hy=null;if(d.tab==='finput'){ui.fm=null;ui.fy=null}go(d.tab)}
